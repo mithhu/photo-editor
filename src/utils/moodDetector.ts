@@ -221,12 +221,14 @@ export function detectImageMood(
 
   const primary = sorted[0]
   const secondary = sorted[1]
-  const maxScore = Math.max(1, primary[1])
+  const totalScore = sorted.reduce((sum, [, s]) => sum + Math.max(0, s), 0)
+  // Confidence reflects how dominant the primary mood is relative to all others
+  const confidence = totalScore > 0 ? Math.min(1, Math.max(0, primary[1] / totalScore)) : 0.5
 
   return {
     primary: primary[0],
     secondary: secondary[0],
-    confidence: Math.min(1, primary[1] / maxScore),
+    confidence,
     expression: expressionLabel,
   }
 }

@@ -50,7 +50,8 @@ export async function runBeautyPipeline(
   reshapeSettings: ReshapeSettings,
   makeupSettings: MakeupSettings,
   emotionSettings?: EmotionSettings | null,
-  ageSettings?: AgeTransformSettings | null
+  ageSettings?: AgeTransformSettings | null,
+  maxDim = 1024
 ): Promise<PipelineResult | null> {
   const doBeauty = hasActiveBeauty(beautySettings)
   const doReshape = hasActiveReshape(reshapeSettings)
@@ -66,7 +67,7 @@ export async function runBeautyPipeline(
 
   if (width === 0 || height === 0) return null
 
-  const MAX_DIM = 512
+  const MAX_DIM = maxDim
   const scale = Math.min(1, MAX_DIM / Math.max(width, height))
   const procW = Math.round(width * scale)
   const procH = Math.round(height * scale)
@@ -164,7 +165,7 @@ export async function detectAndCacheKeypoints(
   const h = imageElement.naturalHeight
   if (!w || !h) return null
 
-  const MAX_DIM = 512
+  const MAX_DIM = 1024
   const scale = Math.min(1, MAX_DIM / Math.max(w, h))
   const procW = Math.round(w * scale)
   const procH = Math.round(h * scale)

@@ -17,6 +17,11 @@ export async function removeBackground(
     },
   }
 
-  const blob = await imglyRemoveBackground(imageSrc, config)
-  return URL.createObjectURL(blob)
+  try {
+    const blob = await imglyRemoveBackground(imageSrc, config)
+    return URL.createObjectURL(blob)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    throw new Error(`Background removal failed: ${message}`)
+  }
 }

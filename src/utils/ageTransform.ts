@@ -216,12 +216,33 @@ function buildAgingDisplacement(
 
 /* ── Aging: wrinkle lines ──────────────────────────────────────────── */
 
+function computeFaceFrontalityFactor(keypoints: FaceKeypoint[]): number {
+  // Estimate how frontal the face is by comparing nose tip x to the midpoint between eye centers.
+  // Returns 1.0 for perfectly frontal, approaching 0 for strongly turned faces.
+  const noseTip = keypoints[1]
+  const leftEyePts = FACE_REGIONS.leftEye.map(i => keypoints[i]).filter(Boolean)
+  const rightEyePts = FACE_REGIONS.rightEye.map(i => keypoints[i]).filter(Boolean)
+  if (!noseTip || leftEyePts.length < 4 || rightEyePts.length < 4) return 1
+
+  const leftEyeCx = leftEyePts.reduce((s, p) => s + p.x, 0) / leftEyePts.length
+  const rightEyeCx = rightEyePts.reduce((s, p) => s + p.x, 0) / rightEyePts.length
+  const eyeMidX = (leftEyeCx + rightEyeCx) / 2
+  const eyeSpan = Math.abs(rightEyeCx - leftEyeCx)
+  if (eyeSpan < 1) return 1
+
+  const turnRatio = Math.abs(noseTip.x - eyeMidX) / (eyeSpan * 0.5)
+  return clamp(1 - turnRatio, 0, 1)
+}
+
 function drawWrinkleLines(
   ctx: CanvasRenderingContext2D,
   keypoints: FaceKeypoint[],
   strength: number
 ): void {
-  const alpha = 0.15 * strength
+  // Reduce wrinkle intensity proportionally when face is turned
+  const frontality = computeFaceFrontalityFactor(keypoints)
+  const effectiveStrength = strength * frontality
+  const alpha = 0.15 * effectiveStrength
   if (alpha < 0.002) return
 
   ctx.save()
@@ -240,7 +261,7 @@ function drawWrinkleLines(
     const browMidY = (leftBrow.y + rightBrow.y) / 2
     const foreheadH = browMidY - topPt.y
     if (foreheadH > 5) {
-      const lineCount = Math.min(4, Math.max(2, Math.round(3 * strength)))
+      const lineCount = Math.min(4, Math.max(2, Math.round(3 * effectiveStrength)))
       for (let i = 0; i < lineCount; i++) {
         const t = (i + 1) / (lineCount + 1)
         const baseY = topPt.y + foreheadH * t
@@ -265,7 +286,7 @@ function drawWrinkleLines(
   for (const corner of [leftOuterEye, rightOuterEye]) {
     if (!corner) continue
     const dir = corner === leftOuterEye ? -1 : 1
-    const lineCount = Math.min(4, Math.max(2, Math.round(3 * strength)))
+    const lineCount = Math.min(4, Math.max(2, Math.round(3 * effectiveStrength)))
     const len = dist(keypoints[33] || corner, keypoints[133] || corner) * 0.4
 
     for (let i = 0; i < lineCount; i++) {
@@ -311,7 +332,7 @@ function drawWrinkleLines(
     bottomPts.sort((a, b) => a.x - b.x)
 
     // Offset slightly below
-    const offset = 3 * strength
+    const offset = 3 * effectiveStrength
     ctx.beginPath()
     ctx.moveTo(bottomPts[0].x, bottomPts[0].y + offset)
     for (let i = 1; i < bottomPts.length; i++) {
@@ -381,6 +402,10 @@ function applyHairGrey(
   const topPts = topIndices.map(i => keypoints[i]).filter(Boolean)
   if (topPts.length < 3) return
 
+  // Use face oval to get accurate face width for bounding the hair region
+  const ellipse = computeFaceEllipse(keypoints)
+  if (!ellipse) return
+
   let minTopY = Infinity, maxTopX = -Infinity, minTopX = Infinity
   topPts.forEach(p => {
     minTopY = Math.min(minTopY, p.y)
@@ -388,11 +413,14 @@ function applyHairGrey(
     minTopX = Math.min(minTopX, p.x)
   })
 
-  // Hair region: rectangle above forehead line, between leftmost and rightmost top points
-  const hairTop = Math.max(0, Math.floor(minTopY - (minTopY * 0.4)))
+  // Hair region: above forehead, horizontally constrained to face oval width
+  const faceHalfW = ellipse.rx * 1.1
+  const hairTop = Math.max(0, Math.floor(minTopY - ellipse.ry * 0.5))
   const hairBottom = Math.floor(minTopY)
-  const hairLeft = Math.max(0, Math.floor(minTopX - 15))
-  const hairRight = Math.min(width - 1, Math.ceil(maxTopX + 15))
+  const hairLeft = Math.max(0, Math.floor(ellipse.cx - faceHalfW))
+  const hairRight = Math.min(width - 1, Math.ceil(ellipse.cx + faceHalfW))
+
+  if (hairBottom <= hairTop) return
 
   const greyBlend = clamp(strength * 0.6, 0, 0.8)
 
@@ -405,9 +433,18 @@ function applyHairGrey(
       const a = data[idx + 3]
       if (a < 10) continue
 
-      // Skip very bright pixels (likely background)
       const lum = 0.299 * r + 0.587 * g + 0.114 * b
-      if (lum > 230) continue
+
+      // Skip very bright pixels (likely background)
+      if (lum > 220) continue
+      // Skip very dark pixels (likely shadows/dark background, not hair)
+      if (lum < 8) continue
+
+      // Skip highly saturated pixels (likely colored background, not hair)
+      const mx = Math.max(r, g, b)
+      const mn = Math.min(r, g, b)
+      const sat = mx > 0 ? (mx - mn) / mx : 0
+      if (sat > 0.6) continue
 
       // Vertical fade: stronger near forehead, weaker at top edge
       const vertT = (y - hairTop) / Math.max(1, hairBottom - hairTop)
