@@ -89,16 +89,16 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
   }, [handleEscape])
 
   useEffect(() => {
-    if (initRef.current) return
-    initRef.current = true
     const canvas = canvasRef.current
+    if (!canvas) return
     const fmt = FORMATS.find((f) => f.id === 'png')
     setEstimatedSize(computeSize(canvas, fmt, DEFAULT_QUALITY))
-    if (canvas) {
+    if (!initRef.current) {
+      initRef.current = true
       setResizeW(canvas.width)
       setResizeH(canvas.height)
-      aspectRatioRef.current = canvas.width / canvas.height
     }
+    aspectRatioRef.current = canvas.width / canvas.height
   }, [canvasRef])
 
   const handleFormatChange = (id: string): void => {
@@ -190,14 +190,21 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
     if (!exportCanvas) return
     exportCanvas = applyWatermark(exportCanvas)
     const { mimeType, ext } = currentFormat
-    const dataUrl = currentFormat.hasQuality
-      ? exportCanvas.toDataURL(mimeType, quality / 100)
-      : exportCanvas.toDataURL(mimeType)
-    const link = document.createElement('a')
-    link.download = `photosai-${Date.now()}.${ext}`
-    link.href = dataUrl
-    link.click()
-    setShowSharePrompt(true)
+    const qualityArg = currentFormat.hasQuality ? quality / 100 : undefined
+    exportCanvas.toBlob(
+      (blob) => {
+        if (!blob) return
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.download = `photosai-${Date.now()}.${ext}`
+        link.href = url
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 60_000)
+        setShowSharePrompt(true)
+      },
+      mimeType,
+      qualityArg,
+    )
   }
 
   const suggestedCaption = 'Edited with PhotosAI - free AI photo editor'

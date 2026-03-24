@@ -26,16 +26,19 @@ export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
   const [future, setFuture] = useState<EditState[]>([])
   const sliderCommitRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nestedSliderCommitRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Always-current snapshot of editState, so callbacks don't rely on closure captures
+  const editStateRef = useRef<EditState>(initialState)
+  useEffect(() => { editStateRef.current = editState }, [editState])
 
   const applyChange = useCallback((updater: EditStateUpdater) => {
-    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editState])
+    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editStateRef.current])
     setFuture([])
     setEditState((s) => (typeof updater === 'function' ? updater(s) : { ...s, ...updater }))
-  }, [editState])
+  }, [])
 
   const applySliderChange = useCallback((key: string, value: number) => {
     if (!sliderCommitRef.current) {
-      setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editState])
+      setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editStateRef.current])
       setFuture([])
     }
     clearTimeout(sliderCommitRef.current!)
@@ -43,11 +46,11 @@ export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
     sliderCommitRef.current = setTimeout(() => {
       sliderCommitRef.current = null
     }, 500)
-  }, [editState])
+  }, [])
 
   const applyNestedSliderChange = useCallback((updater: EditStateUpdater) => {
     if (!nestedSliderCommitRef.current) {
-      setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editState])
+      setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editStateRef.current])
       setFuture([])
     }
     clearTimeout(nestedSliderCommitRef.current!)
@@ -55,7 +58,7 @@ export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
     nestedSliderCommitRef.current = setTimeout(() => {
       nestedSliderCommitRef.current = null
     }, 500)
-  }, [editState])
+  }, [])
 
   useEffect(() => () => {
     clearTimeout(sliderCommitRef.current!)
@@ -66,17 +69,17 @@ export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
     if (history.length === 0) return
     const previous = history[history.length - 1]
     setHistory((h) => h.slice(0, -1))
-    setFuture((f) => [editState, ...f])
+    setFuture((f) => [editStateRef.current, ...f])
     setEditState(previous)
-  }, [history, editState])
+  }, [history])
 
   const redo = useCallback(() => {
     if (future.length === 0) return
     const next = future[0]
     setFuture((f) => f.slice(1))
-    setHistory((h) => [...h, editState])
+    setHistory((h) => [...h, editStateRef.current])
     setEditState(next)
-  }, [future, editState])
+  }, [future])
 
   const reset = useCallback(() => {
     setEditState(initialState)

@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useCallback, type RefObject, type ChangeEvent } from 'react'
+import { useState, useRef, useMemo, useCallback, useEffect, type RefObject, type ChangeEvent } from 'react'
 import { removeBackground } from '../utils/backgroundRemoval'
 import {
   SOLID_COLORS, GRADIENT_PRESETS, SCENE_PRESETS,
@@ -66,6 +66,14 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
   const [denoiseError, setDenoiseError] = useState<string | null>(null)
 
   const [bgRemovedUrl, setBgRemovedUrl] = useState<string | null>(null)
+  const bgRemovedUrlRef = useRef<string | null>(null)
+
+  // Revoke previous blob URL when replaced or on unmount
+  useEffect(() => {
+    return () => {
+      if (bgRemovedUrlRef.current) URL.revokeObjectURL(bgRemovedUrlRef.current)
+    }
+  }, [])
   const [bgReplaceTab, setBgReplaceTab] = useState<'solid' | 'gradient' | 'scene' | 'blur'>('solid')
   const [bgReplaceLoading, setBgReplaceLoading] = useState<boolean>(false)
   const [blurAmount, setBlurAmount] = useState<number>(20)
@@ -85,6 +93,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
       const resultUrl = await removeBackground(imageSrc, (progress) => {
         setBgProgress(progress)
       })
+      if (bgRemovedUrlRef.current) URL.revokeObjectURL(bgRemovedUrlRef.current)
+      bgRemovedUrlRef.current = resultUrl
       setBgRemovedUrl(resultUrl)
       onImageReplace(resultUrl)
     } catch (err: unknown) {
