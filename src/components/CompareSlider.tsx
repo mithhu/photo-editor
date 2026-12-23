@@ -2,25 +2,35 @@ import React, { useState, useRef, useCallback, useEffect } from 'react'
 
 interface CompareSliderProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>
-  imageSrc: string
+  /** The unedited photo, cropped and turned like the preview */
+  getOriginal: () => Promise<HTMLCanvasElement>
   visible: boolean
   onClose: () => void
 }
 
-export function CompareSlider({ canvasRef, imageSrc, visible, onClose }: CompareSliderProps) {
+export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: CompareSliderProps) {
   const [position, setPosition] = useState<number>(50)
-  const [snapshot, setSnapshot] = useState<string | null>(null)
+  const [images, setImages] = useState<{ edited: string; original: string } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const isDragging = useRef<boolean>(false)
 
   useEffect(() => {
     if (!visible) return
-    requestAnimationFrame(() => {
-      const canvas = canvasRef.current
-      if (canvas) setSnapshot(canvas.toDataURL('image/png'))
-    })
-    return () => { setSnapshot(null); setPosition(50) }
-  }, [visible, canvasRef])
+    let stale = false
+    const canvas = canvasRef.current
+    if (canvas) {
+      const edited = canvas.toDataURL('image/png')
+      getOriginal().then(
+        (original) => { if (!stale) setImages({ edited, original: original.toDataURL('image/png') }) },
+        () => { if (!stale) onClose() },
+      )
+    }
+    return () => {
+      stale = true
+      setImages(null)
+      setPosition(50)
+    }
+  }, [visible, canvasRef, getOriginal, onClose])
 
   const getPosition = useCallback((clientX: number): number => {
     const container = containerRef.current
@@ -55,11 +65,11 @@ export function CompareSlider({ canvasRef, imageSrc, visible, onClose }: Compare
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [visible, onClose])
 
-  if (!visible || !snapshot) return null
+  if (!visible || !images) return null
 
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="absolute inset-0 bg-zinc-950/90" onClick={onClose} />
 
       <div
         ref={containerRef}
@@ -71,24 +81,19 @@ export function CompareSlider({ canvasRef, imageSrc, visible, onClose }: Compare
         onPointerCancel={handlePointerUp}
       >
         <img
-          src={snapshot}
+          src={images.edited}
           alt="Edited"
           draggable={false}
           className="block max-h-[70vh] max-w-[90vw] lg:max-h-[80vh] lg:max-w-[70vw]"
         />
 
-        <div
-          className="absolute inset-0 overflow-hidden"
-          style={{ width: `${position}%` }}
-        >
-          <img
-            src={imageSrc}
-            alt="Original"
-            draggable={false}
-            className="block max-h-[70vh] max-w-[90vw] lg:max-h-[80vh] lg:max-w-[70vw]"
-            style={{ minWidth: '100%', objectFit: 'cover', objectPosition: 'left' }}
-          />
-        </div>
+        <img
+          src={images.original}
+          alt="Original"
+          draggable={false}
+          className="absolute inset-0 w-full h-full"
+          style={{ clipPath: `inset(0 ${100 - position}% 0 0)` }}
+        />
 
         <div
           className="absolute top-0 bottom-0 w-0.5 bg-white/90 pointer-events-none"
@@ -112,7 +117,7 @@ export function CompareSlider({ canvasRef, imageSrc, visible, onClose }: Compare
 
       <button
         onClick={onClose}
-        className="absolute top-4 right-4 z-50 w-9 h-9 flex items-center justify-center rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors text-lg"
+        className="absolute top-14 right-4 z-50 w-9 h-9 flex items-center justify-center rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors text-lg"
         title="Close (Esc)"
       >
         ×

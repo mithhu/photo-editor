@@ -123,6 +123,13 @@ export default function App() {
     historyLength,
   } = useEditHistory(INITIAL_EDIT_STATE)
 
+  const closeCompare = useCallback(() => setShowCompare(false), [])
+  const frameOriginal = useCallback(async () => {
+    const src = originalImageSrc ?? imageSrc
+    if (!editorRef.current || !src) throw new Error('The editor is still loading')
+    return editorRef.current.frameLikePreview(src)
+  }, [originalImageSrc, imageSrc])
+
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
   const [showTour, setShowTour] = useState<boolean>(false)
@@ -486,9 +493,9 @@ export default function App() {
         {showCompare && (
           <CompareSlider
             canvasRef={canvasRef}
-            imageSrc={imageSrc}
+            getOriginal={frameOriginal}
             visible={showCompare}
-            onClose={() => setShowCompare(false)}
+            onClose={closeCompare}
           />
         )}
         {showShareModal && (

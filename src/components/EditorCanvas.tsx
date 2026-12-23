@@ -1,5 +1,6 @@
 import { useRef, useCallback, useEffect, useState, useMemo, useImperativeHandle } from 'react'
 import { CropOverlay } from './CropOverlay'
+import { INITIAL_EDIT_STATE } from '../constants'
 import { ZoomControls } from './ZoomControls'
 import { useCanvasGestures } from '../hooks/useCanvasGestures'
 import { useThrottledDraw } from '../hooks/useThrottledDraw'
@@ -25,6 +26,8 @@ export interface EditorCanvasHandle {
   /** The finished photo at full quality, without editing guides */
   renderFull: () => Promise<RenderResult>
   getOutputSize: () => OutputSize | null
+  /** A photo without edits, but cropped and turned like the preview, to compare it with */
+  frameLikePreview: (src: string) => Promise<HTMLCanvasElement>
   /** Apply an edit to the current wand selection */
   editSelection: (op: SelectionOp) => void
 }
@@ -426,6 +429,17 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       const img = imageRef.current
       return img?.naturalWidth && containerSize ? getOutputSize(sourceSize(img), editState, containerSize) : null
     },
+    frameLikePreview: async (src) => {
+      if (!containerSize) throw new Error('The photo is still loading')
+      const img = new Image()
+      img.src = src
+      await img.decode()
+      const { rotation, flipH, flipV, customCrop, perspective } = cropping ? withoutCrop(editState) : editState
+      const framing: EditState = { ...INITIAL_EDIT_STATE, rotation, flipH, flipV, customCrop, perspective, cropRatio: cropping ? 'original' : cropRatio }
+      const canvas = document.createElement('canvas')
+      renderBase(canvas, img, null, computeGeometry(sourceSize(img), framing, containerSize), framing, window.devicePixelRatio || 1)
+      return canvas
+    },
     editSelection: (op) => {
       const g = geometryRef.current
       if (!g || !selectionMask || !selectionSize) return
@@ -436,7 +450,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         ...(op === 'erase' ? { selectionMask: null, selectionSize: null } : {}),
       }))
     },
-  }), [editState, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange])
+  }), [editState, cropping, cropRatio, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange])
 
   /** Screen position → preview position (0-1) */
   const toCanvas = useCallback((at: CanvasPoint): CanvasPoint | null => {
