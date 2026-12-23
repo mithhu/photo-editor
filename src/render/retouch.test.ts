@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applySelectionPixels, blendDab } from './retouch'
+import { applySelectionPixels, blendDab, sampledArea } from './retouch'
 
 const fill = (width: number, height: number, rgba: number[]): Uint8ClampedArray => {
   const data = new Uint8ClampedArray(width * height * 4)
@@ -70,5 +70,18 @@ describe('applySelectionPixels', () => {
     expect(apply('darken', 51)).toEqual([94, 144, 194, 255])
     expect(apply('brighten', 255, [250, 0, 10, 255])).toEqual([255, 30, 40, 255])
     expect(apply('darken', 255, [10, 0, 250, 255])).toEqual([0, 0, 220, 255])
+  })
+})
+
+describe('sampledArea', () => {
+  const op = { type: 'heal' as const, points: [{ x: 0.5, y: 0.5 }, { x: 0.6, y: 0.4 }], dx: 0.1, dy: -0.1, radius: 0.02 }
+
+  it('covers every sample of the stroke', () => {
+    expect(sampledArea(op, 1000, 500)).toEqual({ x: 578, y: 128, w: 144, h: 94 })
+  })
+
+  it('stays inside the photo', () => {
+    expect(sampledArea({ ...op, dx: 0.4 }, 1000, 500)).toEqual({ x: 878, y: 128, w: 122, h: 94 })
+    expect(sampledArea({ ...op, dx: 0.9 }, 1000, 500)).toBeNull()
   })
 })

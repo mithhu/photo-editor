@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react'
 import { createPortal } from 'react-dom'
+import { previewAtUsualSize } from '../utils/previewPixels'
 import { useDialog } from '../utils/useDialog'
 
 interface CompareSliderProps {
@@ -24,7 +25,7 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
     let stale = false
     const canvas = canvasRef.current
     if (canvas) {
-      const edited = canvas.toDataURL('image/png')
+      const edited = previewAtUsualSize(canvas).toDataURL('image/png')
       getOriginal().then(
         (original) => { if (!stale) setImages({ edited, original: original.toDataURL('image/png') }) },
         () => { if (!stale) onClose() },

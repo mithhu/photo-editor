@@ -1,5 +1,6 @@
 import { useState, useCallback, RefObject } from 'react'
 import { getExposureSuggestions, type ExposureSuggestion } from '../utils/exposureSuggestions'
+import { previewAtUsualSize } from '../utils/previewPixels'
 
 export function useExposureSuggestions(canvasRef: RefObject<HTMLCanvasElement | null>): {
   suggestions: ExposureSuggestion[]
@@ -16,7 +17,7 @@ export function useExposureSuggestions(canvasRef: RefObject<HTMLCanvasElement | 
     setLoading(true)
     requestAnimationFrame(() => {
       try {
-        const results: ExposureSuggestion[] = getExposureSuggestions(canvas)
+        const results: ExposureSuggestion[] = getExposureSuggestions(previewAtUsualSize(canvas))
         setSuggestions(results)
       } catch {
         setSuggestions([])

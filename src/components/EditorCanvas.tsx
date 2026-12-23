@@ -3,6 +3,7 @@ import { CropOverlay } from './CropOverlay'
 import { INITIAL_EDIT_STATE } from '../constants'
 import { ZoomControls } from './ZoomControls'
 import { useCanvasGestures } from '../hooks/useCanvasGestures'
+import { usePreviewSharpness } from '../hooks/usePreviewSharpness'
 import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
@@ -11,7 +12,8 @@ import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCro
 import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
-import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
+import { beginHeal, cloneToCanvas, getRetouchedSource, releaseCanvas, releaseRetouched, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
+import { touchedParts, type PhotoPatch } from '../render/touchedParts'
 import { useObjectRemoval } from './useObjectRemoval'
 import { RemovalStatus } from './RemovalStatus'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
@@ -76,6 +78,14 @@ interface DragState {
   initSize: number
 }
 
+interface PreviewBase {
+  canvas: HTMLCanvasElement
+  /** Everything it was made from, other than its ratio */
+  key: unknown[]
+  /** Canvas pixels per layout pixel */
+  ratio: number
+}
+
 interface LiveHeal {
   op: HealOp
   session: HealSession
@@ -96,8 +106,11 @@ function differsOnlyInView(a: EditState, b: EditState): boolean {
   return (Object.keys(b) as (keyof EditState)[]).every((key) => a[key] === b[key] || VIEW_KEYS.has(key))
 }
 
-/** Enough for the preview of a tightly cropped photo on a sharp screen */
-const LIVE_HEAL_PIXELS = 6_000_000
+/** Enough for the preview of a tightly cropped or zoomed photo on a sharp screen */
+const LIVE_HEAL_PIXELS = 12_000_000
+
+/** Longest side the wand looks at. Selections are kept at this size too, so finer would be lost. */
+const WAND_SIZE = 2048
 
 /** A stroke this young when a second finger lands was the start of a pinch */
 const ACCIDENTAL_STROKE_MS = 400
@@ -157,7 +170,6 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
   /** What a touch will do if it ends without becoming a pinch */
   const pendingTapRef = useRef<(() => void) | null>(null)
-  const workerBusyRef = useRef<boolean>(false)
   const redrawRef = useRef<(() => void) | null>(null)
   const geometryRef = useRef<Geometry | null>(null)
   const failuresRef = useRef<number>(0)
@@ -165,13 +177,16 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   const gestureRef = useRef<number>(0)
   const pickerTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   /** Colour-graded photo without overlays; rebuilt only when something under them changes */
-  const baseRef = useRef<{ canvas: HTMLCanvasElement; key: unknown[] } | null>(null)
+  const baseRef = useRef<PreviewBase | null>(null)
+  /** The next base, still being worked on by the pixel worker */
+  const pendingBaseRef = useRef<PreviewBase | null>(null)
 
   // Zooming and panning only move the finished preview, so they must not redraw it
   const drawnEditsRef = useRef<EditState>(latestEdits)
   if (!differsOnlyInView(drawnEditsRef.current, latestEdits)) drawnEditsRef.current = latestEdits
   const editState = drawnEditsRef.current
   const { zoom, panX, panY } = latestEdits
+  const sharpness = usePreviewSharpness(zoom, redrawRef)
 
   useEffect(() => {
     const el = containerRef.current
@@ -245,54 +260,73 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const img = imageRef.current
     if (!canvas || !img || !img.complete || !img.naturalWidth || !containerSize) return
 
-    const dpr = window.devicePixelRatio || 1
     const live = liveHealRef.current
     const photo = live ? live.session.canvas : getRetouchedSource(img, retouch)
     const shown = cropping ? withoutCrop(editState) : editState
     const geometry = computeGeometry(sourceSize(img), shown, containerSize)
     geometryRef.current = geometry
     const { layout } = geometry
+    const screenRatio = window.devicePixelRatio || 1
+    const usesWorker = needsPixelWorker(editState)
+    if (!usesWorker) pendingBaseRef.current = null
 
     const key: unknown[] = [
-      img.src, photo, live?.op.points.length ?? 0, beautyResultRef.current, dpr, containerSize,
+      img.src, photo, live?.op.points.length ?? 0, beautyResultRef.current, screenRatio, containerSize,
       ...BASE_EDIT_KEYS.map((k) => shown[k]),
     ]
-    const cached = baseRef.current
-    if (!cached || key.some((v, i) => v !== cached.key[i])) {
-      const base = { canvas: cached?.canvas ?? document.createElement('canvas'), key }
-      baseRef.current = base
+    const isCurrent = (base: PreviewBase | null, ratio?: number): boolean =>
+      !!base && key.every((v, i) => v === base.key[i]) && (ratio === undefined || base.ratio === ratio)
+    const ratio = sharpness.choose(layout, screenRatio, usesWorker, !isCurrent(pendingBaseRef.current ?? baseRef.current))
+
+    if (!isCurrent(baseRef.current, ratio) && !pendingBaseRef.current) {
+      // The pixel worker takes a moment. Until it is done, the last picture stays on screen.
+      const shownBase = baseRef.current
+      const inBackground = usesWorker && !!shownBase
+        && Math.abs(shownBase.canvas.width / shownBase.ratio - layout.width) < 2
+        && Math.abs(shownBase.canvas.height / shownBase.ratio - layout.height) < 2
+      const base: PreviewBase = {
+        canvas: (!inBackground && shownBase?.canvas) || document.createElement('canvas'), key, ratio,
+      }
+      if (!inBackground) baseRef.current = base
+      const start = performance.now()
       let drawn = true
       try {
-        renderBase(base.canvas, photo, beautyResultRef.current, geometry, shown, dpr)
+        const patches: PhotoPatch[] = []
+        const size = geometry.source
+        if (retouch?.length) patches.push({ source: getRetouchedSource(img, retouch), parts: touchedParts(retouch, size) })
+        if (live) patches.push({ source: live.session.canvas, parts: touchedParts([live.op], size, true) })
+        renderBase(base.canvas, img, beautyResultRef.current, geometry, shown, ratio, patches)
         failuresRef.current = 0
         setPreviewFailed(false)
       } catch (err) {
         console.warn('[Preview]', err)
         drawn = false
         // Don't keep the ungraded photo. A lost graphics context usually recovers on the next try.
-        baseRef.current = { canvas: base.canvas, key: [] }
+        baseRef.current = { ...base, key: [] }
         if (++failuresRef.current < 3) requestAnimationFrame(() => redrawRef.current?.())
         else setPreviewFailed(true)
       }
-      if (drawn && needsPixelWorker(editState)) {
-        if (workerBusyRef.current) {
-          // Forget this base so the redraw after the current job rebuilds it.
-          baseRef.current = { canvas: base.canvas, key: [] }
-        } else {
-          workerBusyRef.current = true
-          runPixelWorker(base.canvas, editState, dpr)
-            .then((pixels) => {
-              if (baseRef.current === base) base.canvas.getContext('2d')!.putImageData(pixels, 0, 0)
-            })
-            .catch((err) => console.warn('[Preview]', err))
-            .finally(() => {
-              workerBusyRef.current = false
-              redrawRef.current?.()
-            })
-        }
+      sharpness.measure('base', start, performance.now())
+      if (drawn && usesWorker) {
+        pendingBaseRef.current = base
+        runPixelWorker(base.canvas, editState, ratio)
+          .then((pixels) => {
+            if (pendingBaseRef.current === base) base.canvas.getContext('2d')!.putImageData(pixels, 0, 0)
+          })
+          .catch((err) => console.warn('[Preview]', err))
+          .finally(() => {
+            // No longer wanted: the effect was removed or another photo was opened
+            if (pendingBaseRef.current !== base) return
+            pendingBaseRef.current = null
+            if (baseRef.current && baseRef.current !== base) releaseCanvas(baseRef.current.canvas)
+            baseRef.current = base
+            sharpness.keep()
+            redrawRef.current?.()
+          })
       }
     }
 
+    const overlaysStart = performance.now()
     const base = baseRef.current!.canvas
     canvas.width = base.width
     canvas.height = base.height
@@ -304,7 +338,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(base, 0, 0)
-    if (cropping) return
+    if (cropping) {
+      sharpness.measure('overlays', overlaysStart, performance.now())
+      return
+    }
     const stage = makeStage(canvas, geometry, editState, faceKeypoints)
     drawPostEffects(stage)
     drawOverlays(stage, currentStrokeRef.current)
@@ -359,7 +396,8 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       drawSelectionOverlay(ctx, new Uint8Array(selectionMask), selectionSize.w, selectionSize.h)
       ctx.restore()
     }
-  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted])
+    sharpness.measure('overlays', overlaysStart, performance.now())
+  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted, sharpness])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
 
@@ -372,6 +410,9 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     setLoadCount((n) => n + 1)
     beautyResultRef.current = null
     beautyRunIdRef.current++
+    // The last photo must not stay up while the pixel worker is busy with this one
+    baseRef.current = null
+    pendingBaseRef.current = null
     throttledDraw()
   }, [throttledDraw, imageSrc])
 
@@ -429,6 +470,16 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
     return () => { cancelled = true }
   }, [hasBeautyEffect, beauty, faceReshape, makeup, emotion, ageTransform, retouch, imageSrc, loadCount, faceToolsRecovery])
+
+  // A large photo takes about 100 MB per copy, which browsers are slow to give back by themselves
+  useEffect(() => () => {
+    releaseRetouched()
+    if (baseRef.current) releaseCanvas(baseRef.current.canvas)
+    baseRef.current = null
+    pendingBaseRef.current = null
+    liveHealRef.current?.session.close()
+    liveHealRef.current = null
+  }, [imageSrc])
 
   useImperativeHandle(handleRef, () => ({
     renderFull: async () => {
@@ -489,11 +540,11 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     }
     // Painting on a copy no bigger than the preview keeps large photos smooth. The
     // stroke is replayed at full size when it ends.
-    const scale = g.layout.scale * (window.devicePixelRatio || 1)
+    const scale = g.layout.scale * sharpness.current()
     const session = beginHeal(cloneToCanvas(getRetouchedSource(img, retouch), { scale, maxPixels: LIVE_HEAL_PIXELS }), op)
     session.dab(start)
     liveHealRef.current = { op, session }
-  }, [healSource, brushSize, retouch, toSource])
+  }, [healSource, brushSize, retouch, toSource, sharpness])
 
   const continueHeal = useCallback((pt: CanvasPoint) => {
     const live = liveHealRef.current
@@ -508,6 +559,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const live = liveHealRef.current
     if (!live) return
     liveHealRef.current = null
+    live.session.close()
     onApplyChange?.((s) => ({ ...s, retouch: [...(s.retouch || []), live.op] }))
   }, [onApplyChange])
 
@@ -515,8 +567,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     // Read the photo itself, not the preview with its text and selection tint.
     const base = baseRef.current?.canvas
     if (!base) return
-    const size = { w: base.width, h: base.height }
-    const pixels = base.getContext('2d')!.getImageData(0, 0, size.w, size.h)
+    const fit = Math.min(1, WAND_SIZE / Math.max(base.width, base.height))
+    const photo = fit < 1 ? cloneToCanvas(base, { scale: fit }) : base
+    const size = { w: photo.width, h: photo.height }
+    const pixels = photo.getContext('2d')!.getImageData(0, 0, size.w, size.h)
     const mask = magicWandSelect(pixels, Math.floor(pt.x * size.w), Math.floor(pt.y * size.h), wandTolerance ?? 32, true)
     onApplyChange?.((s) => ({ ...s, selectionMask: mask.buffer, selectionSize: size }))
   }, [wandTolerance, onApplyChange])
@@ -695,6 +749,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     removal.abandon()
     if (heldMs < ACCIDENTAL_STROKE_MS) {
       currentStrokeRef.current = null
+      liveHealRef.current?.session.close()
       liveHealRef.current = null
       throttledDraw()
     } else {

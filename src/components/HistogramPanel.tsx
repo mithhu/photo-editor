@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
+import { previewAtUsualSize } from '../utils/previewPixels'
 
 type HistogramMode = 'rgb' | 'luma'
 
@@ -11,9 +12,10 @@ export function HistogramPanel({ canvasRef }: HistogramPanelProps) {
   const [mode, setMode] = useState<HistogramMode>('rgb')
 
   const draw = useCallback((): void => {
-    const src = canvasRef?.current
+    const canvas = canvasRef?.current
     const hc = histCanvasRef.current
-    if (!src || !hc) return
+    if (!canvas || !hc) return
+    const src = previewAtUsualSize(canvas)
 
     const ctx = src.getContext('2d')
     if (!ctx) return

@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { announce } from '../utils/announce'
 import { analyzePhotoScore, type PhotoScoreResult } from '../utils/photoScore'
+import { previewAtUsualSize } from '../utils/previewPixels'
 
 interface PhotoScorePanelProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>
@@ -277,7 +278,7 @@ export function PhotoScorePanel({ canvasRef }: PhotoScorePanelProps) {
     setLoading(true)
     setResult(null)
     requestAnimationFrame(() => {
-      const score = analyzePhotoScore(canvas)
+      const score = analyzePhotoScore(previewAtUsualSize(canvas))
       setResult(score)
       setLoading(false)
       announce(`Photo score ${score.overall} out of 100, grade ${score.grade}`)
