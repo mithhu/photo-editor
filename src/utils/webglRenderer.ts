@@ -612,14 +612,18 @@ void main() {
     vec3 o = clamp(c, 0.0, 1.0);
     vec3 hsl = rgb2hsl(o);
     vec3 adj = hslAdjustment(hsl.x);
-    // Greys have no hue of their own, so they stay as they are
-    float chroma = max(o.r, max(o.g, o.b)) - min(o.r, min(o.g, o.b));
-    float colourful = smoothstep(0.02, 0.2, chroma);
-    hsl.x = fract(hsl.x + adj.x * 30.0 / 360.0);
-    hsl.y = clamp(hsl.y * (1.0 + adj.y), 0.0, 1.0);
-    float l = adj.z * colourful;
-    hsl.z += l > 0.0 ? (1.0 - hsl.z) * l * 0.5 : hsl.z * l * 0.6;
-    if (adj != vec3(0.0)) c = hsl2rgb(hsl);
+    if (adj.x != 0.0) o = hsl2rgb(vec3(fract(hsl.x + adj.x * 30.0 / 360.0), hsl.yz));
+    // Saturation and luminance work on the RGB values: in HSL, pale and dark colours count as vivid
+    if (adj.y != 0.0) o = clamp(mix(vec3(dot(o, LUMA)), o, 1.0 + adj.y), 0.0, 1.0);
+    if (adj.z != 0.0) {
+      float mx = max(o.r, max(o.g, o.b));
+      float chroma = mx - min(o.r, min(o.g, o.b));
+      // Greys have no hue of their own, so they stay as they are
+      float l = adj.z * smoothstep(0.0, 0.5, chroma / max(mx, 0.001)) * smoothstep(0.0, 0.06, chroma);
+      float y = toneOf(o);
+      o = withTone(o, y, l > 0.0 ? y + l * 0.9 * y * (1.0 - y) : y * (1.0 + 0.5 * l));
+    }
+    if (adj != vec3(0.0)) c = o;
   }
 
   // Curves LUT
