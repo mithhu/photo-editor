@@ -14,22 +14,18 @@ export function useIncomingPhotos(onFiles: ((files: File[]) => void) | null): bo
   useEffect(() => { onFilesRef.current = onFiles })
 
   useEffect(() => {
-    // Moving between elements fires a leave for each enter
-    let depth = 0
+    // Browsers repeat dragover while files hover, and don't reliably report the end
+    let timer: ReturnType<typeof setTimeout> | undefined
     const stop = (): void => {
-      depth = 0
+      clearTimeout(timer)
       setDragging(false)
     }
-    const handleEnter = (e: DragEvent): void => {
-      if (!hasFiles(e)) return
-      depth++
-      if (onFilesRef.current) setDragging(true)
-    }
-    const handleLeave = (e: DragEvent): void => {
-      if (hasFiles(e) && --depth <= 0) stop()
-    }
     const handleOver = (e: DragEvent): void => {
-      if (hasFiles(e)) e.preventDefault()
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      setDragging(true)
+      clearTimeout(timer)
+      timer = setTimeout(stop, 600)
     }
     const handleDrop = (e: DragEvent): void => {
       stop()
@@ -45,14 +41,11 @@ export function useIncomingPhotos(onFiles: ((files: File[]) => void) | null): bo
       e.preventDefault()
       onFilesRef.current(files)
     }
-    window.addEventListener('dragenter', handleEnter)
-    window.addEventListener('dragleave', handleLeave)
     window.addEventListener('dragover', handleOver)
     window.addEventListener('drop', handleDrop)
     window.addEventListener('paste', handlePaste)
     return () => {
-      window.removeEventListener('dragenter', handleEnter)
-      window.removeEventListener('dragleave', handleLeave)
+      clearTimeout(timer)
       window.removeEventListener('dragover', handleOver)
       window.removeEventListener('drop', handleDrop)
       window.removeEventListener('paste', handlePaste)
