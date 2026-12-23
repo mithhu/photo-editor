@@ -17,7 +17,7 @@ export function LightLeakPanel({ editState, applyChange, applyNestedSliderChange
             active={type === ll.id}
             compact={compact}
             className="py-1.5 px-3 text-xs rounded-lg"
-            onClick={() => patchGroup(applyChange, 'lightLeak', { type: ll.id, intensity: ll.id === 'none' ? 0 : intensity || 0.5 })}
+            onClick={() => patchGroup(applyChange, 'lightLeak', { type: ll.id, intensity: intensity || 0.5 })}
           >
             {ll.name}
           </OptionButton>

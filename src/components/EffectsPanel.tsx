@@ -15,9 +15,9 @@ export function EffectsPanel({ effectOverlay, onUpdate, onSliderUpdate }: Effect
 
   const handleSelect = useCallback(
     (type: EffectOverlayType) => {
-      const seed = type === activeType ? (effectOverlay?.seed ?? 42) : Math.floor(Math.random() * 100000)
+      const seed = type === activeType || type === 'none' ? (effectOverlay?.seed ?? 42) : Math.floor(Math.random() * 100000)
       onUpdate({
-        effectOverlay: { type, intensity: type === 'none' ? 0 : intensity || 50, seed },
+        effectOverlay: { type, intensity: intensity || 50, seed },
       })
     },
     [activeType, intensity, effectOverlay?.seed, onUpdate],
