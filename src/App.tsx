@@ -3,11 +3,16 @@ import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
 import { useEditHistory } from './hooks/useEditHistory'
+import { useIncomingPhotos } from './hooks/useIncomingPhotos'
 import { useProjectSave } from './hooks/useProjectSave'
 import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
+import { hasEdits } from './state/history'
+import type { Project } from './state/projectStore'
+import { openPhoto, toDataUrl } from './utils/openPhoto'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
 import { OnboardingTour } from './components/OnboardingTour'
+import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SaveStatus } from './components/SaveStatus'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
@@ -75,21 +80,15 @@ function newTextOverlay(): TextOverlay {
 }
 
 /** blob: links stop working once their owner drops them; undo and autosave need the photo itself */
-async function toDataUrl(src: string): Promise<string> {
-  if (!src.startsWith('blob:')) return src
-  const blob = await (await fetch(src)).blob()
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(blob)
-  })
+async function keepPhoto(src: string): Promise<string> {
+  return src.startsWith('blob:') ? toDataUrl(await (await fetch(src)).blob()) : src
 }
 
 export default function App() {
   const [mode, setMode] = useState<'editor' | 'collage' | 'batch'>('editor')
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [uploadLoading, setUploadLoading] = useState<boolean>(false)
+  const [opening, setOpening] = useState<boolean>(false)
+  const [openMessage, setOpenMessage] = useState<OpenPhotoMessage | null>(null)
   const [showShareModal, setShowShareModal] = useState<boolean>(false)
   const [showBeforeAfter, setShowBeforeAfter] = useState<boolean>(false)
   const [showExportDialog, setShowExportDialog] = useState<boolean>(false)
@@ -242,7 +241,37 @@ export default function App() {
     }))
   }
 
+  const isEdited = (p: Pick<Project, 'imageSrc' | 'originalImageSrc' | 'editState'>): boolean =>
+    p.imageSrc !== p.originalImageSrc || hasEdits(p.editState, INITIAL_EDIT_STATE)
+  const openHasEdits = !!imageSrc && !!originalImageSrc && isEdited({ imageSrc, originalImageSrc, editState })
+
+  const handleFile = async (file: File): Promise<void> => {
+    if (opening) return
+    setOpening(true)
+    setOpenMessage(null)
+    try {
+      const { blob, note } = await openPhoto(file)
+      const src = await toDataUrl(blob)
+      setOpening(false)
+      const question = openHasEdits ? 'Open this photo? Your edits to the current one will be lost.'
+        : savedProject && !imageSrc && isEdited(savedProject) ? 'Open this photo? Your unsaved project will be deleted.'
+          : null
+      if (question && !window.confirm(question)) return
+      handleImageLoad(src)
+      if (note) setOpenMessage({ kind: 'note', text: note })
+    } catch (err: unknown) {
+      setOpening(false)
+      setOpenMessage({ kind: 'error', text: err instanceof Error ? err.message : 'This photo could not be opened.' })
+    }
+  }
+
+  const dialogOpen = showShareModal || showBeforeAfter || showExportDialog || showCompare || showShortcutsOverlay || showTour
+  const dragging = useIncomingPhotos(mode === 'editor' && !dialogOpen ? ([file]) => void handleFile(file) : null)
+  const openPhotoStatus = <OpenPhotoStatus dragging={dragging} loading={opening} message={openMessage} onDismiss={() => setOpenMessage(null)} />
+
   const handleNewImage = (): void => {
+    if (openHasEdits && !window.confirm('Close this photo? Your edits will be lost.')) return
+    setOpenMessage(null)
     openImage(null)
     clear()
   }
@@ -255,7 +284,7 @@ export default function App() {
 
   const handleImageReplace = async (src: string): Promise<void> => {
     try {
-      replaceImage(await toDataUrl(src))
+      replaceImage(await keepPhoto(src))
     } catch {
       window.alert('The new version of your photo could not be opened. Please try again.')
     }
@@ -307,14 +336,7 @@ export default function App() {
   if (!imageSrc) {
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center p-6 safe-area-top">
-        {uploadLoading && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm">
-            <div className="text-center">
-              <div className="animate-spin w-10 h-10 border-3 border-zinc-600 border-t-indigo-500 rounded-full mx-auto mb-4" />
-              <p className="text-sm text-zinc-300">Loading image...</p>
-            </div>
-          </div>
-        )}
+        {openPhotoStatus}
         {swRegistration && (
           <div className="fixed top-0 inset-x-0 flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-zinc-900 text-sm font-medium z-50">
             <span>A new version is available!</span>
@@ -336,7 +358,7 @@ export default function App() {
           </div>
         )}
         <div className="w-full max-w-md">
-          <ImageUpload onImageLoad={handleImageLoad} loading={uploadLoading} onLoadingChange={setUploadLoading} />
+          <ImageUpload onFile={(file) => void handleFile(file)} loading={opening} />
           {installPrompt && (
             <button
               onClick={handleInstall}
@@ -456,6 +478,7 @@ export default function App() {
         </Suspense>
       </div>
 
+      {openPhotoStatus}
       <OnboardingTour active={showTour} onComplete={handleTourComplete} />
 
       <ErrorBoundary onClose={closeDialogs}>

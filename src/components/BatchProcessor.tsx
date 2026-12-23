@@ -2,10 +2,8 @@ import { useState, useCallback, useEffect, useMemo, useRef, type ChangeEvent } f
 import { batchFileName, describeSkippedEdits, editsForBatch, encodeBatchImage, renderForBatch } from '../render/batch'
 import type { Size } from '../render/layout'
 import type { EditState } from '../types'
-
-// Same limits as opening a single photo (ImageUpload.tsx)
-const MAX_FILE_SIZE = 20 * 1024 * 1024
-const MAX_DIMENSION = 8192
+import { useIncomingPhotos } from '../hooks/useIncomingPhotos'
+import { openPhoto } from '../utils/openPhoto'
 
 interface BatchItem {
   id: number
@@ -15,6 +13,8 @@ interface BatchItem {
   status: 'ready' | 'rejected' | 'done' | 'failed'
   /** Why it was rejected or failed, or a remark about the result */
   message?: string
+  /** Set when the photo had to be made smaller to open it */
+  openNote?: string
   /** Object URL and file name of the edited photo */
   resultUrl?: string
   resultName?: string
@@ -49,17 +49,10 @@ const messageOf = (err: unknown): string => (err instanceof Error ? err.message 
 
 async function openFile(file: File): Promise<BatchItem> {
   const item: BatchItem = { id: ++nextId, name: file.name, src: '', status: 'rejected' }
-  if (!file.type.startsWith('image/')) return { ...item, message: 'Not a photo' }
-  if (file.size > MAX_FILE_SIZE) {
-    return { ...item, message: `Too large (${(file.size / (1024 * 1024)).toFixed(1)} MB). The limit is 20 MB` }
-  }
-  const src = URL.createObjectURL(file)
   try {
-    const { naturalWidth: w, naturalHeight: h } = await loadPhoto(src)
-    if (w > MAX_DIMENSION || h > MAX_DIMENSION) throw new Error(`Too large (${w}×${h}). The limit is ${MAX_DIMENSION}px per side`)
-    return { ...item, src, status: 'ready' }
+    const { blob, note } = await openPhoto(file)
+    return { ...item, src: URL.createObjectURL(blob), status: 'ready', openNote: note ?? undefined }
   } catch (err: unknown) {
-    URL.revokeObjectURL(src)
     return { ...item, message: messageOf(err) }
   }
 }
@@ -94,10 +87,8 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
     }
   }, [])
 
-  const handleFileSelect = useCallback(async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
-    const selected = Array.from(e.target.files || [])
-    e.target.value = ''
-    for (const file of selected) {
+  const addFiles = useCallback(async (files: File[]): Promise<void> => {
+    for (const file of files) {
       const item = await openFile(file)
       if (!mountedRef.current) {
         releaseUrls(item)
@@ -106,6 +97,14 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
       setItems((prev) => [...prev, item])
     }
   }, [])
+
+  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>): void => {
+    const selected = Array.from(e.target.files || [])
+    e.target.value = ''
+    void addFiles(selected)
+  }
+
+  const dragging = useIncomingPhotos((files) => void addFiles(files))
 
   const removeItem = useCallback((item: BatchItem): void => {
     releaseUrls(item)
@@ -196,7 +195,7 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className={`flex-1 overflow-y-auto p-4 ${dragging ? 'ring-2 ring-inset ring-indigo-500' : ''}`}>
         {items.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full">
             <p className="text-zinc-500 mb-4">Select images to apply current edits to all of them</p>
@@ -276,6 +275,7 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
                   )}
                   <div className="absolute inset-x-0 bottom-0 bg-black/60 px-2 py-1 rounded-b-lg">
                     <p className="text-xs text-zinc-300 truncate">{item.name}</p>
+                    {item.openNote && <p className="text-[10px] text-amber-300">{item.openNote}</p>}
                     {item.status === 'done' && item.message && <p className="text-xs text-amber-300">{item.message}</p>}
                   </div>
                   {item.status === 'done' && (
