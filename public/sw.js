@@ -1,11 +1,12 @@
-const CACHE_NAME = 'photosai-v12'
+const CACHE_NAME = 'photosai-v13'
 const STATIC_ASSETS = ['/', '/index.html', '/favicon.svg']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
   )
-  self.skipWaiting()
+  // Don't skipWaiting here: taking over reloads open tabs, which would interrupt
+  // someone mid-edit. The app shows an "Update Now" button instead.
 })
 
 self.addEventListener('activate', (event) => {

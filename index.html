@@ -20,7 +20,10 @@
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
+          // The first install also fires controllerchange; only an update needs a reload.
+          let hadController = !!navigator.serviceWorker.controller
           navigator.serviceWorker.register('/sw.js').then((reg) => {
+            if (!reg) return
             reg.addEventListener('updatefound', () => {
               const newWorker = reg.installing
               if (!newWorker) return
@@ -33,10 +36,11 @@
           })
           let refreshing = false
           navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (!refreshing) {
+            if (hadController && !refreshing) {
               refreshing = true
               window.location.reload()
             }
+            hadController = true
           })
         })
       }
