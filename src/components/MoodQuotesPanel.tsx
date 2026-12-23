@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef, type RefObject } from 'react'
+import { addTried, withoutTried } from '../state/triedText'
 import { announce } from '../utils/announce'
 import { detectImageMood, type MoodResult } from '../utils/moodDetector'
 import { MOOD_LABELS, ALL_MOODS, getQuotesByMood, type MoodCategory, type MoodQuote } from '../data/moodQuotes'
@@ -61,7 +62,7 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
       opacity: 1,
       rotation: 0,
     }
-    onUpdate({ textOverlays: [...textOverlays, overlay] })
+    onUpdate({ textOverlays: addTried(withoutTried(textOverlays), [overlay]) })
   }, [onUpdate, textOverlays, selectedStyle])
 
   const shuffleQuote = useCallback(() => {

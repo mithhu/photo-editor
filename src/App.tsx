@@ -15,6 +15,7 @@ import { useBusyAnnouncement } from './hooks/useBusyAnnouncement'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
 import { announce } from './utils/announce'
+import { spotForNewText } from './data/newText'
 import { lazyPart, whenIdle } from './utils/lazyPart'
 import { ImageUpload } from './components/ImageUpload'
 import { EditorHeader } from './components/EditorHeader'
@@ -52,12 +53,11 @@ function EditorFallback() {
   )
 }
 
-function newTextOverlay(): TextOverlay {
+function newTextOverlay(existing: TextOverlay[]): TextOverlay {
   return {
     id: String(Date.now()),
     text: 'Text',
-    x: 0.5,
-    y: 0.5,
+    ...spotForNewText(existing),
     fontSize: 32,
     color: '#ffffff',
     fontFamily: 'sans-serif',
@@ -423,7 +423,7 @@ export default function App() {
   const addTextOverlay = (): void =>
     applyChange((s: EditState) => ({
       ...s,
-      textOverlays: [...(s.textOverlays || []), newTextOverlay()],
+      textOverlays: [...(s.textOverlays || []), newTextOverlay(s.textOverlays || [])],
     }))
 
   return (

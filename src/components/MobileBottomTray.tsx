@@ -16,6 +16,7 @@ import { ResizePanel } from './panels/ResizePanel'
 import { RotatePanel } from './panels/RotatePanel'
 import { SelectiveColorPanel } from './panels/SelectiveColorPanel'
 import { ShapeButtons } from './panels/ShapeButtons'
+import { ShapeList } from './panels/ShapeList'
 import { TextList } from './panels/TextList'
 import { TiltShiftPanel } from './panels/TiltShiftPanel'
 import { TonePanel } from './panels/TonePanel'
@@ -228,6 +229,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
               <h3 className={`${GROUP_TITLE} mb-1.5 mt-2`}>Quick Shapes</h3>
               <ShapeButtons applyChange={applyChange} compact />
             </div>
+            <ShapeList {...edit} />
           </div>
         )
 
@@ -253,6 +255,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
               <LayerPanel {...features.layers} />
             </Suspense>
             <TextList {...edit} expandedId={state.expandedTextId} onExpandedChange={state.setExpandedTextId} />
+            <ShapeList {...edit} />
           </div>
         )
 

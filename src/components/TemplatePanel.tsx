@@ -4,6 +4,7 @@ import { newText } from '../data/newText'
 import { TEMPLATES, type BuiltInTemplate } from '../data/templates'
 import { layoutText } from '../render/textLayout'
 import { keepReadable, placeText, type MeasureText } from '../utils/placeText'
+import { addTried, withoutTried } from '../state/triedText'
 import type { EditState, TextOverlay } from '../types'
 import { TEXT_TEMPLATES, TEXT_TEMPLATE_CATEGORIES } from '../data/textTemplates'
 import type { TextTemplate } from '../data/textTemplates'
@@ -171,16 +172,16 @@ export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePan
   const handleApplyTemplate = (template: BuiltInTemplate): void => {
     setSelectedTemplateId(template.id)
     applyChange((s) => {
-      const kept = template.texts.length > 0 ? (s.textOverlays || []).filter((t) => !isUntouched(t)) : s.textOverlays || []
-      return { ...s, ...template.edits, textOverlays: [...kept, ...place(template.texts, kept, TEMPLATE_TEXT)] }
+      const kept = template.texts.length > 0 ? withoutTried(s.textOverlays || []).filter((t) => !isUntouched(t)) : s.textOverlays || []
+      return { ...s, ...template.edits, textOverlays: addTried(kept, place(template.texts, kept, TEMPLATE_TEXT)) }
     })
   }
 
   const handleTextTemplate = (template: TextTemplate): void => {
     setAppliedTextTemplateId(template.id)
     applyChange((s) => {
-      const existing = s.textOverlays || []
-      return { ...s, textOverlays: [...existing, ...place(template.overlays, existing, '')] }
+      const existing = withoutTried(s.textOverlays || [])
+      return { ...s, textOverlays: addTried(existing, place(template.overlays, existing, '')) }
     })
   }
 
