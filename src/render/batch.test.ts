@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { INITIAL_EDIT_STATE } from '../constants'
+import { measurePhoto } from '../utils/photoStats'
 import type { EditState, FaceStickerInstance } from '../types'
-import { batchFileName, describeSkippedEdits, editsForBatch, fitResize, hasTransparentPixels } from './batch'
+import { batchFileName, describeSkippedEdits, editsForBatch, editsForPhoto, fitResize, hasTransparentPixels, limitSide, NO_CHOICES } from './batch'
 
 const sticker: FaceStickerInstance = {
   id: 's', stickerId: 'hat', emoji: 'x', anchor: 'forehead', offsetY: -0.2, scale: 1, rotation: 5,
@@ -73,5 +74,24 @@ describe('hasTransparentPixels', () => {
   it('looks at alpha only', () => {
     expect(hasTransparentPixels(new Uint8ClampedArray([0, 0, 0, 255, 1, 2, 3, 254]))).toBe(false)
     expect(hasTransparentPixels(new Uint8ClampedArray([0, 0, 0, 255, 1, 2, 3, 0]))).toBe(true)
+  })
+})
+
+describe('choices for photos without edits', () => {
+  const dark = () => measurePhoto(new Uint8ClampedArray(400).map((_, i) => (i % 4 === 3 ? 255 : 20 + (i % 40))))
+
+  it('enhances each photo from its own light and adds the filter', () => {
+    const result = editsForPhoto(INITIAL_EDIT_STATE, { ...NO_CHOICES, enhance: true, preset: 'vivid' }, dark)
+    expect(result.preset).toBe('vivid')
+    expect(result).not.toMatchObject({ exposure: 1, shadows: 1, brightness: 1 })
+    expect(editsForPhoto(INITIAL_EDIT_STATE, NO_CHOICES, dark)).toEqual(INITIAL_EDIT_STATE)
+  })
+
+  it('makes large photos smaller and never enlarges one', () => {
+    const none = { width: 0, height: 0, lockAspect: true }
+    expect(limitSide({ w: 4000, h: 3000 }, none, 2000)).toMatchObject({ width: 2000, height: 1500 })
+    expect(limitSide({ w: 800, h: 600 }, none, 2000)).toBe(none)
+    expect(limitSide({ w: 4000, h: 3000 }, none, 0)).toBe(none)
+    expect(limitSide({ w: 4000, h: 3000 }, { width: 2400, height: 1800, lockAspect: true }, 1200)).toMatchObject({ width: 1200, height: 900 })
   })
 })
