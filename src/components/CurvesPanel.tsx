@@ -1,5 +1,6 @@
-import { useRef, useCallback, useEffect, useState, useMemo } from 'react'
-import { buildCurveLUT } from '../utils/curvesUtils'
+import { useRef, useCallback, useEffect, useId, useState, useMemo } from 'react'
+import { announce } from '../utils/announce'
+import { addPointInWidestGap, buildCurveLUT, nudgePoint } from '../utils/curvesUtils'
 import type { CurvePoints } from '../types'
 
 interface ChannelDef {
@@ -79,6 +80,9 @@ function drawCurveCanvas(
   })
 }
 
+const describePoint = ([x, y]: [number, number]): string =>
+  `input ${Math.round(x * 100)}%, output ${Math.round(y * 100)}%`
+
 interface CurvesPanelProps {
   curves: CurvePoints | undefined
   onChange: (channel: keyof CurvePoints, points: [number, number][]) => void
@@ -86,6 +90,7 @@ interface CurvesPanelProps {
 
 export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const helpId = useId()
   const [activeChannel, setActiveChannel] = useState<keyof CurvePoints>('rgb')
   const [draggingIdx, setDraggingIdx] = useState<number>(-1)
 
@@ -134,8 +139,8 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     [points],
   )
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>): void => {
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>): void => {
       e.preventDefault()
       const pos = getCanvasPos(e)
       if (!pos) return
@@ -154,7 +159,7 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     [getCanvasPos, findPointIndex, points, onChange, activeChannel],
   )
 
-  const handleMouseMove = useCallback(
+  const handlePointerMove = useCallback(
     (e: MouseEvent): void => {
       if (draggingIdx < 0) return
       const pos = getCanvasPos(e)
@@ -168,19 +173,21 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     [draggingIdx, getCanvasPos, points, onChange, activeChannel],
   )
 
-  const handleMouseUp = useCallback((): void => {
+  const handlePointerUp = useCallback((): void => {
     setDraggingIdx(-1)
   }, [])
 
   useEffect(() => {
     if (draggingIdx < 0) return
-    window.addEventListener('mousemove', handleMouseMove)
-    window.addEventListener('mouseup', handleMouseUp)
+    window.addEventListener('pointermove', handlePointerMove)
+    window.addEventListener('pointerup', handlePointerUp)
+    window.addEventListener('pointercancel', handlePointerUp)
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
+      window.removeEventListener('pointermove', handlePointerMove)
+      window.removeEventListener('pointerup', handlePointerUp)
+      window.removeEventListener('pointercancel', handlePointerUp)
     }
-  }, [draggingIdx, handleMouseMove, handleMouseUp])
+  }, [draggingIdx, handlePointerMove, handlePointerUp])
 
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>): void => {
@@ -199,14 +206,37 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     [getCanvasPos, findPointIndex, points, onChange, activeChannel],
   )
 
+  const sortedPoints = [...points].sort((a, b) => a[0] - b[0])
+
+  const handlePointKey = (e: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
+    const step = e.shiftKey ? 0.1 : 0.01
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowDown: [0, -step], ArrowUp: [0, step],
+    }
+    const isEnd = index === 0 || index === sortedPoints.length - 1
+    if (moves[e.key]) {
+      e.preventDefault()
+      const moved = nudgePoint(sortedPoints, index, ...moves[e.key])
+      onChange(activeChannel, moved)
+      announce(describePoint(moved[index]))
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && !isEnd) {
+      e.preventDefault()
+      e.stopPropagation()
+      onChange(activeChannel, sortedPoints.filter((_, i) => i !== index))
+      announce('Point removed')
+    }
+  }
+
   return (
     <div className="bg-zinc-900/80 rounded-xl p-4 border border-zinc-800">
       <h3 className="text-sm font-semibold text-zinc-300 mb-3">Curves</h3>
-      <div className="flex gap-1 mb-3">
+      <div role="group" aria-label="Curve channel" className="flex gap-1 mb-3">
         {CHANNELS.map((ch) => (
           <button
             key={ch.id}
             onClick={() => setActiveChannel(ch.id)}
+            aria-label={ch.id === 'rgb' ? 'RGB' : ch.id}
+            aria-pressed={activeChannel === ch.id}
             className={`flex-1 py-1.5 text-xs font-medium rounded-lg transition-colors ${
               activeChannel === ch.id
                 ? 'bg-zinc-700 text-white'
@@ -218,15 +248,39 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
           </button>
         ))}
       </div>
-      <canvas
-        ref={canvasRef}
-        width={CANVAS_SIZE}
-        height={CANVAS_SIZE}
-        className="w-full rounded-lg cursor-crosshair"
-        style={{ aspectRatio: '1 / 1' }}
-        onMouseDown={handleMouseDown}
-        onDoubleClick={handleDoubleClick}
-      />
+      <div className="relative">
+        <canvas
+          ref={canvasRef}
+          width={CANVAS_SIZE}
+          height={CANVAS_SIZE}
+          role="img"
+          aria-label="Tone curve"
+          className="block w-full rounded-lg cursor-crosshair touch-none"
+          style={{ aspectRatio: '1 / 1' }}
+          onPointerDown={handlePointerDown}
+          onDoubleClick={handleDoubleClick}
+        />
+        {/* The points again, for the keyboard: the canvas can only be used with a pointer */}
+        {sortedPoints.map((point, i) => (
+          <button
+            key={i}
+            type="button"
+            onKeyDown={(e) => handlePointKey(e, i)}
+            aria-label={`Point ${i + 1} of ${sortedPoints.length}, ${describePoint(point)}`}
+            aria-describedby={helpId}
+            className="dot !absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none"
+            style={{ left: `${point[0] * 100}%`, top: `${(1 - point[1]) * 100}%` }}
+          />
+        ))}
+      </div>
+      <p id={helpId} className="sr-only">Arrow keys move the point. Delete removes it.</p>
+      <button
+        type="button"
+        onClick={() => onChange(activeChannel, addPointInWidestGap(sortedPoints))}
+        className="sr-only focus:not-sr-only focus:mt-3 focus:w-full focus:py-1.5 text-xs bg-zinc-700 text-zinc-300 rounded-lg"
+      >
+        Add point
+      </button>
       {points.length > 2 && (
         <button
           onClick={() => onChange(activeChannel, [[0, 0], [1, 1]])}
