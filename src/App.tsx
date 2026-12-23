@@ -5,8 +5,9 @@ import { INITIAL_EDIT_STATE } from './constants'
 import { useEditHistory } from './hooks/useEditHistory'
 import { useProjectSave } from './hooks/useProjectSave'
 import { analyzeAndEnhance } from './utils/autoEnhance'
-import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
-import { OnboardingTour } from './components/OnboardingTour'
+// Imported one by one: the components index would pull every panel into the first download
+import { ImageUpload } from './components/ImageUpload'
+import { EditorHeader } from './components/EditorHeader'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SaveStatus } from './components/SaveStatus'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
@@ -40,6 +41,12 @@ const CollageBuilder = lazy(() =>
 )
 const BatchProcessor = lazy(() =>
   import('./components/BatchProcessor').then((m) => ({ default: m.BatchProcessor }))
+)
+const OnboardingTour = lazy(() =>
+  import('./components/OnboardingTour').then((m) => ({ default: m.OnboardingTour }))
+)
+const ShortcutsOverlay = lazy(() =>
+  import('./components/ShortcutsOverlay').then((m) => ({ default: m.ShortcutsOverlay }))
 )
 const CompareSlider = lazy(() =>
   import('./components/CompareSlider').then((m) => ({ default: m.CompareSlider }))
@@ -305,6 +312,7 @@ export default function App() {
     setShowBeforeAfter(false)
     setShowExportDialog(false)
     setShowShortcutsOverlay(false)
+    setShowTour(false)
   }
 
   const handleDownload = (): void => setShowExportDialog(true)
@@ -495,10 +503,9 @@ export default function App() {
         </Suspense>
       </div>
 
-      <OnboardingTour active={showTour} onComplete={handleTourComplete} />
-
       <ErrorBoundary onClose={closeDialogs}>
       <Suspense fallback={null}>
+        {showTour && <OnboardingTour active onComplete={handleTourComplete} />}
         {showCompare && (
           <CompareSlider
             canvasRef={canvasRef}
@@ -528,10 +535,7 @@ export default function App() {
             onClose={() => setShowExportDialog(false)}
           />
         )}
-        <ShortcutsOverlay
-          visible={showShortcutsOverlay}
-          onClose={() => setShowShortcutsOverlay(false)}
-        />
+        {showShortcutsOverlay && <ShortcutsOverlay visible onClose={() => setShowShortcutsOverlay(false)} />}
       </Suspense>
       </ErrorBoundary>
       <Analytics />

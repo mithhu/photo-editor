@@ -23,6 +23,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Used by every lazy import. Left alone, it lands in one of the big chunks
+          // below and the first page has to download that chunk to get it.
+          if (id.includes('vite/preload-helper')) return 'preload-helper'
           if (id.includes('@tensorflow')) return 'tensorflow'
           if (id.includes('@imgly')) return 'background-removal'
           if (id.includes('upscaler')) return 'upscaler'
