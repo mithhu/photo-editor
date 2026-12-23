@@ -774,7 +774,7 @@ void main() {
   float total = 0.0;
   float r = u_blurRadius;
   for (float i = -20.0; i <= 20.0; i += 1.0) {
-    if (abs(i) > r) continue;
+    if (abs(i) >= r + 1.0) continue; // the weight below reaches 0 there
     float w = 1.0 - abs(i) / (r + 1.0);
     sum += texture2D(u_image, v_uv + vec2(i * u_texelSize.x, 0.0)) * w;
     total += w;
@@ -796,7 +796,7 @@ void main() {
   float total = 0.0;
   float r = u_blurRadius;
   for (float i = -20.0; i <= 20.0; i += 1.0) {
-    if (abs(i) > r) continue;
+    if (abs(i) >= r + 1.0) continue; // the weight below reaches 0 there
     float w = 1.0 - abs(i) / (r + 1.0);
     sum += texture2D(u_image, v_uv + vec2(0.0, i * u_texelSize.y)) * w;
     total += w;
