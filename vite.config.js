@@ -92,18 +92,6 @@ export default defineConfig({
   preview: { headers: { 'Content-Security-Policy': contentSecurityPolicy } },
   server: {
     headers: { 'Content-Security-Policy': developmentPolicy },
-    proxy: {
-      '/proxy-style-models': {
-        target: 'https://reiinakano.github.io',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/proxy-style-models/, ''),
-      },
-      '/proxy-tfjs-models': {
-        target: 'https://storage.googleapis.com',
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/proxy-tfjs-models/, ''),
-      },
-    },
   },
   build: {
     chunkSizeWarningLimit: 1500,

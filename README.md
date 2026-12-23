@@ -25,7 +25,7 @@ Uploads are limited to 20 MB and 8192 px per side.
 
 Your photos are edited in the browser and are not uploaded. Unfinished work is saved on your device: up to five projects, until you choose New or Discard. All code comes from the site itself. The app does use the network for:
 
-- **AI models**, which are data files downloaded when a tool first needs them. These come from other sites, which see your IP address but not your photo: `staticimgly.com` (background removal), `reiinakano.github.io` (style transfer), `storage.googleapis.com` (Smart Crop) and `cdn.jsdelivr.net` or `unpkg.com` (upscaling). The face model comes from the site itself and starts loading when you open a photo.
+- **AI models**, which are data files downloaded when a tool first needs them. These come from other sites, which see your IP address but not your photo: `staticimgly.com` (background removal), `storage.googleapis.com` (Smart Crop) and `cdn.jsdelivr.net` (style transfer and upscaling, with `unpkg.com` as a backup for upscaling). The face model comes from the site itself and starts loading when you open a photo.
 - **Anonymous usage and speed statistics**, sent to Vercel Analytics and Speed Insights.
 
 A Content-Security-Policy (in `vercel.json`) makes the browser block code from, and connections to, any other site.

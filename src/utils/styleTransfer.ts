@@ -11,10 +11,8 @@ let styleNet: TF.GraphModel | null = null
 let transformNet: TF.GraphModel | null = null
 let _tf: typeof TF | null = null
 
-const isDev: boolean = typeof window !== 'undefined' && window.location.hostname === 'localhost'
-const STYLE_MODEL_BASE: string = isDev
-  ? '/proxy-style-models/arbitrary-image-stylization-tfjs'
-  : 'https://reiinakano.github.io/arbitrary-image-stylization-tfjs'
+/** Pinned copy of github.com/reiinakano/arbitrary-image-stylization-tfjs. The author's own site redirects, which browsers block for models. */
+const STYLE_MODEL_BASE = 'https://cdn.jsdelivr.net/gh/reiinakano/arbitrary-image-stylization-tfjs@5c93b212d7d3c7051a89a53667d2d5a61cd938b4'
 
 const STYLE_NET_URL: string = `${STYLE_MODEL_BASE}/saved_model_style_js/model.json`
 const TRANSFORM_NET_URL: string = `${STYLE_MODEL_BASE}/saved_model_transformer_separable_js/model.json`

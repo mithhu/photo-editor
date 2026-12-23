@@ -2,8 +2,6 @@ import type { ObjectDetection } from '@tensorflow-models/coco-ssd'
 import { downloadError } from './downloadError'
 import { detectFaces, type FaceBox } from './faceCrop'
 
-const isDev: boolean = typeof window !== 'undefined' && window.location.hostname === 'localhost'
-
 interface Prediction {
   bbox: [number, number, number, number]
   class: string
@@ -25,9 +23,7 @@ function loadModel(): Promise<ObjectDetection> {
       const tf = await import('@tensorflow/tfjs')
       await tf.ready()
       const cocoSsd = await import('@tensorflow-models/coco-ssd')
-      return cocoSsd.load(isDev
-        ? { modelUrl: '/proxy-tfjs-models/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json' }
-        : undefined)
+      return cocoSsd.load()
     })()
     // Try again next time
     loading.catch(() => { loading = null })
