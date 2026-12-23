@@ -4,7 +4,7 @@ import type { InpaintReply, InpaintRequest } from '../workers/inpaintWorker'
 import type { Point } from './layout'
 import { getRenderLimits } from './limits'
 import { maskBounds, planArea, strokeBounds, TOO_LITTLE_LEFT } from './removalArea'
-import { toRemoveOp } from './removalPatch'
+import { countChanged, toRemoveOp } from './removalPatch'
 import { maskToCanvas, workingSize, type PhotoSource } from './retouch'
 
 /** What to remove, in fractions of the photo. The radius is a fraction of its width. */
@@ -68,6 +68,14 @@ function prepare(photo: PhotoSource, target: RemovalTarget): { request: InpaintR
   const mask = new Uint8Array(area.w * area.h)
   for (let i = 0; i < mask.length; i++) mask[i] = alpha[i * 4 + 3] >= 64 ? 1 : 0
   return { request: { data: data.buffer, mask: mask.buffer, width: area.w, height: area.h, grow }, offset: area }
+}
+
+/** Share of the photo that looks clearly different after `op`, which was made from `photo` */
+export function visibleShare(photo: PhotoSource, op: RemoveOp): number {
+  const size = workingSize(photo)
+  const area = openCanvas(op.width, op.height)
+  area.drawImage(photo, -Math.round(op.x * size.w), -Math.round(op.y * size.h), size.w, size.h)
+  return countChanged(op, area.getImageData(0, 0, op.width, op.height).data) / (size.w * size.h)
 }
 
 /** Throws RemovalError at once when the area can't be filled. */

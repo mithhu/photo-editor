@@ -234,6 +234,8 @@ export interface EditState {
   healSource: { x: number; y: number } | null
   brushColor: string
   brushSize: number
+  /** Size of Heal and Remove; null until one of them is opened for this photo */
+  retouchSize: number | null
   brushOpacity: number
   hsl: Record<string, HSLChannel>
   curves: CurvePoints

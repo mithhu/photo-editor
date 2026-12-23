@@ -6,6 +6,7 @@ import { useEditHistory } from './hooks/useEditHistory'
 import { useIncomingPhotos } from './hooks/useIncomingPhotos'
 import { useProjectSave } from './hooks/useProjectSave'
 import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
+import { changeToolSize } from './state/toolSize'
 import { hasEdits } from './state/history'
 import type { Project } from './state/projectStore'
 import { openPhoto, toDataUrl } from './utils/openPhoto'
@@ -213,7 +214,7 @@ export default function App() {
     const toggleTool = (tool: NonNullable<EditState['drawingMode']>, clears: Partial<EditState> = {}): void =>
       applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === tool ? null : tool, ...clears }))
     const resizeBrush = (by: number): void =>
-      applyChange((s: EditState) => ({ ...s, brushSize: Math.max(1, Math.min(50, (s.brushSize ?? 5) + by)) }))
+      applyChange((s: EditState) => changeToolSize(s, by))
     const noSelection = { selectionMask: null, selectionSize: null }
 
     const actions: Record<ShortcutId, () => void> = {

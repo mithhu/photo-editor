@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { maskBounds, planArea, strokeBounds, TOO_BIG } from './removalArea'
-import { packPatch, toRemoveOp, unpackPatch } from './removalPatch'
+import { countChanged, packPatch, toRemoveOp, unpackPatch } from './removalPatch'
 
 const PHOTO = { w: 1000, h: 800 }
 
@@ -75,5 +75,19 @@ describe('packPatch', () => {
   it('records its place as fractions of the photo', () => {
     const op = toRemoveOp(packPatch(data, changed, w, h)!, { x: 98, y: 199 }, PHOTO)
     expect(op).toMatchObject({ type: 'remove', x: 0.1, y: 0.25, w: 0.004, width: 4, height: 3 })
+  })
+})
+
+describe('countChanged', () => {
+  it('counts only pixels that look different, inside the patch', () => {
+    const before = new Uint8ClampedArray(4 * 2 * 4).fill(100)
+    const after = before.slice()
+    after[0] = 180
+    after[4 * 5 + 1] = 90
+    after[4 * 6 + 2] = 40
+    const changed = Uint8Array.from([1, 1, 0, 0, 0, 1, 1, 0])
+    const patch = packPatch(after, changed, 4, 2)!
+    const area = new Uint8ClampedArray(patch.width * patch.height * 4).fill(100)
+    expect(countChanged(patch, area)).toBe(2)
   })
 })

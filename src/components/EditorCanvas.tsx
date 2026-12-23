@@ -6,6 +6,8 @@ import { useCanvasGestures } from '../hooks/useCanvasGestures'
 import { usePreviewSharpness } from '../hooks/usePreviewSharpness'
 import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
+import { suggestRetouchSize, toolSize } from '../state/toolSize'
+import { announce } from '../utils/announce'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
 import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, runBeautyPipeline } from '../utils/beautyPipeline'
 import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
@@ -208,14 +210,15 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
   const {
     cropRatio, textOverlays, shapeOverlays, layerVisibility,
-    drawingMode: mode, brushColor, brushSize, brushOpacity, healSource,
-    selectionMask, selectionSize, wandTolerance, resize, retouch,
-    beauty, faceReshape, makeup, emotion, ageTransform, faceStickers,
+    drawingMode: mode, brushColor, brushOpacity, healSource,
+    selectionMask, selectionSize, wandTolerance, resize, retouch, retouchSize,
+    beauty, faceReshape, makeup, emotion, ageTransform, faceStickers, brushStrokes,
   } = editState
 
   /** The whole photo is shown with the crop frame over it; otherwise the finished crop is */
   const cropping = mode === 'crop' && cropRatio !== 'original'
   const drawingMode = mode === 'crop' ? null : mode
+  const brushSize = toolSize(editState)
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null)
 
   const cropMatrix = useMemo(() => cropToScreen(editState), [editState])
@@ -352,7 +355,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
     // Editing guides below are never part of an export.
     if (drawingMode === 'heal') {
-      const radius = (brushSize ?? 5) * 0.5
+      const radius = brushSize * 0.5
       const at = (p: CanvasPoint): CanvasPoint => ({ x: p.x * layout.width, y: p.y * layout.height })
       const circle = (p: CanvasPoint, color: string, dash: number[]): void => {
         ctx.strokeStyle = color
@@ -404,6 +407,12 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted, sharpness])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
+
+  const needsRetouchSize = retouchSize === null && (drawingMode === 'heal' || drawingMode === 'remove')
+  useEffect(() => {
+    if (!needsRetouchSize || !imageDims || !containerSize) return
+    onApplyChange?.((s) => ({ ...s, retouchSize: suggestRetouchSize(computeLayout(imageDims, s, containerSize)) }))
+  }, [needsRetouchSize, imageDims, containerSize, onApplyChange])
 
   useEffect(() => { redrawRef.current = throttledDraw }, [throttledDraw])
 
@@ -666,8 +675,12 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const stroke = currentStrokeRef.current
     if (!stroke) return
     currentStrokeRef.current = null
+    if (stroke.tool === 'eraser' && !brushStrokes?.some((s) => s.tool !== 'eraser')) {
+      announce('There are no drawings to erase')
+      return
+    }
     onApplyChange?.((s) => ({ ...s, brushStrokes: [...(s.brushStrokes || []), stroke] }))
-  }, [onApplyChange])
+  }, [onApplyChange, brushStrokes])
 
   const handlePress = (at: CanvasPoint, isTouch: boolean): boolean => {
     const pt = toCanvas(at)

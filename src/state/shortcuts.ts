@@ -89,15 +89,15 @@ export function shortcutGroups(mod: string): ShortcutGroup[] {
       title: 'Drawing & Selection',
       shortcuts: [
         { keys: ['B'], description: 'Brush tool' },
-        { keys: ['E'], description: 'Eraser tool' },
+        { keys: ['E'], description: 'Eraser for drawings' },
         { keys: ['H'], description: 'Heal tool' },
         { keys: ['G'], description: 'Blur brush tool' },
         { keys: ['W'], description: 'Magic wand tool' },
         { keys: ['I'], description: 'Color picker tool' },
         { keys: ['Del'], description: 'Delete selected area' },
         { keys: ['Escape'], description: 'Exit tool / Clear selection' },
-        { keys: ['[', '−'], description: 'Smaller brush' },
-        { keys: [']', '+'], description: 'Bigger brush' },
+        { keys: ['[', '−'], description: 'Smaller brush or tool' },
+        { keys: [']', '+'], description: 'Bigger brush or tool' },
       ],
     },
     {

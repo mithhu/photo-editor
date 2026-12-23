@@ -1,5 +1,6 @@
 import type { ChangeEvent } from 'react'
 import type { EditState, SelectionCommand } from '../../types'
+import { toolSize, toolSizes } from '../../state/toolSize'
 import { Slider } from '../Slider'
 import { DRAWING_TOOLS } from './drawingTools'
 import { actionClass, optionClass } from './panelUtils'
@@ -13,7 +14,8 @@ interface DrawPanelProps extends PanelProps {
 
 export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }: DrawPanelProps) {
   const { applyChange, applySliderChange, compact } = edit
-  const { drawingMode, brushColor, brushSize, brushOpacity, brushStrokes, pickedColor, healSource } = editState
+  const { drawingMode, brushColor, brushOpacity, brushStrokes, pickedColor, healSource } = editState
+  const size = toolSizes(drawingMode)
   const infoBox = `bg-zinc-800/60 rounded-lg border border-zinc-700/50 ${compact ? 'p-2' : 'mb-4 p-3'}`
 
   const brushColorInput = (
@@ -85,6 +87,14 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
           </button>
         </div>
       )}
+      {drawingMode === 'eraser' && (
+        <div className={infoBox}>
+          <p className="text-xs text-zinc-400">
+            {brushStrokes?.length > 0 ? '' : 'There is nothing drawn yet. '}
+            Rubs out what you drew with Brush or Blur, never the photo. To cut out part of the photo, select it with Wand and choose Delete.
+          </p>
+        </div>
+      )}
       {drawingMode === 'heal' && (
         <div className={infoBox}>
           <p className={`text-xs text-zinc-400 ${compact ? '' : 'mb-1'}`}>
@@ -127,7 +137,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
         </div>
       )}
       <div className={compact ? 'space-y-3' : 'space-y-4'}>
-        <Slider label="Size" value={brushSize} onChange={(v: number) => applySliderChange('brushSize', v)} min={1} max={50} step={1} defaultValue={5} unit="px" />
+        <Slider label="Size" value={toolSize(editState)} onChange={(v: number) => applySliderChange(size.key, v)} min={size.min} max={size.max} step={1} defaultValue={size.key === 'brushSize' ? size.initial : toolSize(editState)} unit="px" />
         <Slider label="Opacity" value={brushOpacity} onChange={(v: number) => applySliderChange('brushOpacity', v)} min={0.1} max={1} step={0.05} defaultValue={1} />
       </div>
       {brushStrokes?.length > 0 && (
