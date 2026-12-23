@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'node_modules', '.pnpm-store']),
+  globalIgnores(['dist', 'playwright-report', 'test-results', 'node_modules', '.pnpm-store']),
   {
     files: ['**/*.{js,ts,tsx}'],
     extends: [js.configs.recommended],
@@ -22,6 +22,11 @@ export default defineConfig([
       'react-hooks/exhaustive-deps': 'warn',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
+  },
+  {
+    files: ['e2e/**/*.ts', 'playwright.config.ts'],
+    extends: [tseslint.configs.recommended],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
   {
     files: ['*.config.js', 'scripts/**/*.js'],

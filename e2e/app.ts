@@ -1,0 +1,187 @@
+import { test as base, expect, type Locator, type Page } from '@playwright/test'
+import type { PhotoFile } from './photos'
+import { decode, decodeDownload, type Picture } from './pictures'
+
+/** Every selector the tests use is in this file, and tolerates small changes in wording. */
+
+export { expect }
+
+interface Fixtures {
+  /** Problems the page reported. The test fails if any are left at the end. */
+  problems: string[]
+}
+
+/** Tests run without the AI models, so the face model can't load. The app carries on without it. */
+const MODEL_BLOCKED = /^\[FaceMesh\] Model failed to load/
+
+/** Known bug: zooming with the wheel can't stop the browser from scrolling or zooming too. Remove when fixed. */
+const WHEEL_BUG = /Unable to preventDefault inside passive event listener/
+
+/** Browsers report a request we blocked as an error, naming the other site in the message or as its location */
+function isBlockedRequest(text: string, url: string): boolean {
+  const names = [url, ...text.match(/https?:\/\/[^\s'")]+/g) ?? []].filter((name) => name.startsWith('http'))
+  return names.some((name) => new URL(name).hostname !== 'localhost')
+}
+
+export const test = base.extend<Fixtures>({
+  problems: [async ({ context }, use) => {
+    const problems: string[] = []
+    context.on('weberror', (e) => problems.push(`Page error: ${e.error().stack ?? e.error().message}`))
+    context.on('console', (message) => {
+      if (message.type() !== 'error' || [MODEL_BLOCKED, WHEEL_BUG].some((known) => known.test(message.text()))) return
+      if (!isBlockedRequest(message.text(), message.location().url)) problems.push(`Console error: ${message.text()}`)
+    })
+    await context.route((url) => url.hostname !== 'localhost', (route) => route.abort())
+    // Vercel adds these scripts when it hosts the app
+    await context.route('**/_vercel/**', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }))
+    await use(problems)
+    expect(problems).toEqual([])
+  }, { auto: true }],
+})
+
+/** The app may present a choice as a button, a radio or a tab */
+function choice(scope: Page | Locator, name: string | RegExp): Locator {
+  const options = { name, exact: true }
+  return scope.getByRole('button', options)
+    .or(scope.getByRole('radio', options))
+    .or(scope.getByRole('tab', options))
+    .first()
+}
+
+export const preview = (page: Page): Locator => page.locator('canvas.shadow-2xl')
+export const undoButton = (page: Page): Locator => page.getByRole('button', { name: /^undo/i })
+export const restoreButton = (page: Page): Locator => page.getByRole('button', { name: /^restore/i })
+export const updateButton = (page: Page): Locator => page.getByRole('button', { name: /update now/i })
+export const addTextButton = (page: Page): Locator => page.getByRole('button', { name: /add text/i }).first()
+
+export function slider(page: Page, name: string): Locator {
+  return page.getByRole('slider', { name, exact: true })
+    .or(page.getByText(name, { exact: true }).filter({ visible: true }).locator('xpath=following::input[@type="range"][1]'))
+    .first()
+}
+
+export async function openPhoto(page: Page, photo: PhotoFile): Promise<void> {
+  await page.goto('/')
+  await choosePhoto(page, photo)
+}
+
+export async function choosePhoto(page: Page, photo: PhotoFile): Promise<void> {
+  await page.locator('input[type=file]').first().setInputFiles(photo)
+  await expect(preview(page)).toBeVisible()
+}
+
+export async function restoreProject(page: Page): Promise<void> {
+  await restoreButton(page).click()
+  await expect(preview(page)).toBeVisible()
+}
+
+/** What the person sees, once it has stopped changing */
+export async function previewPicture(page: Page): Promise<Picture> {
+  let last = await preview(page).screenshot()
+  await expect(async () => {
+    await page.waitForTimeout(100)
+    const next = await preview(page).screenshot()
+    const same = next.equals(last)
+    last = next
+    expect(same, 'the preview keeps changing').toBe(true)
+  }).toPass({ intervals: [0], timeout: 15_000 })
+  return decode(page, last, 'image/png')
+}
+
+/** Screen position of a point given in fractions of the preview */
+export async function pointOnPreview(page: Page, fx: number, fy: number): Promise<{ x: number; y: number }> {
+  const box = await preview(page).boundingBox()
+  if (!box) throw new Error('The preview is not on screen')
+  return { x: box.x + fx * box.width, y: box.y + fy * box.height }
+}
+
+export async function clickPreview(page: Page, fx: number, fy: number): Promise<void> {
+  const { x, y } = await pointOnPreview(page, fx, fy)
+  await page.mouse.click(x, y)
+}
+
+export async function dragOnPreview(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const start = await pointOnPreview(page, ...from)
+  const end = await pointOnPreview(page, ...to)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 12 })
+  await page.mouse.up()
+}
+
+export async function pickCrop(page: Page, name: string): Promise<void> {
+  await choice(page.locator('aside'), name).click()
+}
+
+export async function rotateRight(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /↻|rotate (right|clockwise)/i }).first().click()
+}
+
+export async function startNew(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^new/i }).click()
+}
+
+export async function discardProject(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^discard/i }).click()
+}
+
+export async function expectSaved(page: Page): Promise<void> {
+  await expect(page.getByText(/^saved$/i)).toBeVisible()
+}
+
+export async function openExport(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: /^export/i }).click()
+  const dialog = page.getByRole('dialog')
+    .or(page.locator('div.fixed', { has: page.getByRole('heading', { name: /^export/i }) }))
+    .first()
+  await dialog.getByLabel(/watermark/i).first().uncheck()
+  return dialog
+}
+
+export const downloadButton = (dialog: Locator): Locator => dialog.getByRole('button', { name: /^download/i })
+
+export interface ExportChoices {
+  size?: string
+  format?: string
+}
+
+export async function exportPhoto(page: Page, { size, format }: ExportChoices = {}): Promise<Picture> {
+  const dialog = await openExport(page)
+  if (size) await choice(dialog, size).click()
+  if (format) await choice(dialog, format).click()
+  const downloading = page.waitForEvent('download')
+  await downloadButton(dialog).click()
+  const picture = await decodeDownload(page, await downloading)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  return picture
+}
+
+/** Opens the batch screen from the editor and runs the current edits on `photos` */
+export async function runBatch(page: Page, photos: PhotoFile[]): Promise<Picture[]> {
+  await page.getByRole('button', { name: /^(batch|edit multiple)/i }).click()
+  await page.locator('input[type=file][multiple]').setInputFiles(photos)
+  await page.getByRole('button', { name: /^apply/i }).click()
+  const downloads: Promise<Picture>[] = []
+  page.on('download', (download) => downloads.push(decodeDownload(page, download)))
+  await page.getByRole('button', { name: /^download all/i }).click()
+  await expect.poll(() => downloads.length).toBe(photos.length)
+  return Promise.all(downloads)
+}
+
+export async function removeBackground(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /remove background/i }).click()
+}
+
+/** Mobile: opens a tool from the bottom bar, or from its "More" sheet */
+export async function openMobileTool(page: Page, name: string): Promise<void> {
+  const tool = page.getByRole('button', { name: new RegExp(`${name}$`, 'i') })
+    .or(page.getByRole('tab', { name: new RegExp(`${name}$`, 'i') }))
+    .last()
+  if (!await tool.isVisible()) await page.getByRole('button', { name: /more$/i }).last().tap()
+  await tool.tap()
+}
+
+export async function closeMobileTool(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^(done|close)$/i }).first().tap()
+}

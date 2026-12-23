@@ -129,13 +129,15 @@ export function EditorSidebar({ editState, applyChange }: EditorSidebarProps) {
 3. **Hooks** — Create in `hooks/` for reusable logic.
 4. **Rendering** — Follow "Adding New Features" in `CLAUDE.md`.
 5. **Tests** — Put `foo.test.ts` next to `foo.ts` for pure logic.
-6. **Docs** — After commit, update `docs/PROGRESS.md` and `docs/ROADMAP.md`.
+6. **Browser tests** — If a bug could lose work or spoil a photo, cover it in `e2e/`. Check what people see or download, not internals.
+7. **Docs** — After commit, update `docs/PROGRESS.md` and `docs/ROADMAP.md`.
 
 ---
 
 ## 8. Code Quality
 
-- `pnpm lint`, `pnpm typecheck` and `pnpm test` run before each commit and in CI.
+- `pnpm lint`, `pnpm typecheck` and `pnpm test` run before each commit and in CI. CI also runs `pnpm check:size` and `pnpm test:e2e`.
+- Browser tests: one file is `pnpm test:e2e e2e/undo.spec.ts`; one browser is `--project=desktop`, `mobile` or `webkit`. Selectors go in `e2e/app.ts`, test photos are made in `e2e/photos.ts`. Any page or console error fails a test.
 - Keep components focused; extract subcomponents when they exceed ~80 lines.
 - Prefer early returns over nested conditionals.
 - Comment non-obvious logic (crop math, rotation transforms).

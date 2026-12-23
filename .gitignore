@@ -23,6 +23,8 @@ lerna-debug.log*
 
 # Testing
 coverage
+playwright-report
+test-results
 
 # Editor
 .vscode/*
