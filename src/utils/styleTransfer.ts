@@ -1,8 +1,10 @@
-import { cloneToCanvas } from '../render/retouch'
 import type * as TF from '@tensorflow/tfjs'
+import { canvasToDataUrl, drawPhoto, loadPhoto } from './photoCanvas'
 
 const STYLE_SIZE = 256
 const CONTENT_SIZE = 384
+/** An uploaded style can be a full camera photo, too much for the graphics memory */
+const MAX_STYLE_INPUT = 1024
 
 let styleNet: TF.GraphModel | null = null
 let transformNet: TF.GraphModel | null = null
@@ -62,7 +64,7 @@ async function loadModels(onProgress?: (msg: string) => void): Promise<void> {
         tf, STYLE_NET_URL, STYLE_NET_IDB, onProgress, 'Style model (~10 MB)'
       )
     } catch (e: unknown) {
-      throw new Error(`Style model failed to load: ${e instanceof Error ? e.message : e}. Check your network connection.`)
+      throw new Error('The style models could not be downloaded. Check your connection and try again.', { cause: e })
     }
   }
 
@@ -72,7 +74,7 @@ async function loadModels(onProgress?: (msg: string) => void): Promise<void> {
         tf, TRANSFORM_NET_URL, TRANSFORM_NET_IDB, onProgress, 'Transform model (~2.5 MB)'
       )
     } catch (e: unknown) {
-      throw new Error(`Transform model failed to load: ${e instanceof Error ? e.message : e}. Check your network connection.`)
+      throw new Error('The style models could not be downloaded. Check your connection and try again.', { cause: e })
     }
   }
 }
@@ -91,9 +93,12 @@ export async function applyStyleTransfer(
   onProgress?.('Processing style...')
 
   const [photo, styleImg] = await Promise.all([
-    loadImage(photoSrc, 'Failed to load your photo.'),
-    loadImage(styleImageSrc, 'Failed to load style image. The image URL may have CORS restrictions.'),
+    loadPhoto(photoSrc),
+    loadPhoto(styleImageSrc, 'The style picture could not be opened'),
   ])
+
+  // Checks the size before the slow part
+  const result = drawPhoto(photo)
 
   onProgress?.('Applying style...')
 
@@ -105,9 +110,10 @@ export async function applyStyleTransfer(
   smallCtx.imageSmoothingQuality = 'high'
   smallCtx.drawImage(photo, 0, 0, CONTENT_SIZE, CONTENT_SIZE)
 
+  const style = shrink(styleImg, MAX_STYLE_INPUT)
   const stylized = tf.tidy(() => {
-    const style = tf.browser.fromPixels(styleImg).toFloat().div(255).expandDims<TF.Tensor4D>()
-    const bottleneck = styleNet!.predict(tf.image.resizeBilinear(style, [STYLE_SIZE, STYLE_SIZE])) as TF.Tensor
+    const styleTensor = tf.browser.fromPixels(style).toFloat().div(255).expandDims<TF.Tensor4D>()
+    const bottleneck = styleNet!.predict(tf.image.resizeBilinear(styleTensor, [STYLE_SIZE, STYLE_SIZE])) as TF.Tensor
     const content = tf.browser.fromPixels(small).toFloat().div(255).expandDims()
     const output = transformNet!.predict([content, bottleneck]) as TF.Tensor
     return output.squeeze<TF.Tensor3D>().clipByValue(0, 1) as TF.Tensor3D
@@ -115,10 +121,12 @@ export async function applyStyleTransfer(
 
   onProgress?.('Rendering...')
 
-  await tf.browser.toPixels(stylized, small)
-  stylized.dispose()
+  try {
+    await tf.browser.toPixels(stylized, small)
+  } finally {
+    stylized.dispose()
+  }
 
-  const result = cloneToCanvas(photo)
   const ctx = result.getContext('2d')!
   ctx.imageSmoothingQuality = 'high'
   // Paint over the photo only, so a removed background stays transparent.
@@ -126,17 +134,17 @@ export async function applyStyleTransfer(
   ctx.globalAlpha = Math.min(1, strength)
   ctx.drawImage(small, 0, 0, result.width, result.height)
 
-  return result.toDataURL('image/png')
+  return canvasToDataUrl(result)
 }
 
-function loadImage(src: string, errorMessage: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error(errorMessage))
-    img.src = src
-  })
+function shrink(img: HTMLImageElement, max: number): HTMLImageElement | HTMLCanvasElement {
+  const fit = max / Math.max(img.naturalWidth, img.naturalHeight)
+  if (fit >= 1) return img
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * fit))
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * fit))
+  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+  return canvas
 }
 
 export interface StylePreset {

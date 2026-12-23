@@ -52,11 +52,33 @@ describe('writeChangeMask', () => {
     expect(alphaAt(after, 0, H - 1)).toBe(255)
   })
 
-  it('never covers transparent or see-through pixels', () => {
-    const alpha = (x: number): number => (x < 30 ? 0 : x === 30 ? 128 : 255)
-    const after = image((x) => [200, 0, 0, alpha(x)])
-    writeChangeMask(image((x) => [100, 100, 100, alpha(x)]), after, W, H)
-    for (let x = 0; x <= 31; x++) expect(alphaAt(after, x, 50)).toBe(0)
-    expect(alphaAt(after, 33, 50)).toBe(255)
+  it('takes nothing away from a solid photo', () => {
+    expect(writeChangeMask(image(gray), image(() => [200, 0, 0, 255]), W, H)).toBeNull()
+  })
+
+  it('removes the old outline of a cut-out that got smaller', () => {
+    const cutout = (edge: number) => image((x) => [100, 100, 100, x < edge ? 255 : 0])
+    const after = cutout(50)
+    const remove = writeChangeMask(cutout(60), after, W, H)!
+    // Solid before, see-through now: take the photo away and add nothing
+    expect(alphaAt(remove, 55, 50)).toBe(255)
+    expect(alphaAt(after, 55, 50)).toBe(0)
+    expect(alphaAt(after, 49, 50)).toBe(255)
+    expect(alphaAt(remove, 10, 50)).toBe(0)
+    expect(alphaAt(after, 10, 50)).toBe(0)
+  })
+
+  it('leaves see-through areas alone where nothing changed', () => {
+    const photo = () => image((x) => [100, 100, 100, x < 30 ? 0 : 128])
+    const after = photo()
+    const remove = writeChangeMask(photo(), after, W, H)!
+    expect(remove.every((v) => v === 0)).toBe(true)
+    expect(after.filter((_, i) => i % 4 === 3).every((a) => a === 0)).toBe(true)
+  })
+
+  it('scales its margins with the working resolution', () => {
+    const after = image((x) => (x === 60 ? [0, 0, 0, 255] : gray()))
+    writeChangeMask(image(gray), after, W, H, { unit: 3, photoWidth: 40, photoHeight: 33 })
+    expect(alphaAt(after, 60 - 6, 50)).toBe(255)
   })
 })

@@ -5,6 +5,7 @@ import { INITIAL_EDIT_STATE } from './constants'
 import { useEditHistory } from './hooks/useEditHistory'
 import { useFaceToolsRecovery } from './hooks/useFaceTools'
 import { useProjectSave } from './hooks/useProjectSave'
+import { aiJobs } from './state/aiJobs'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
 import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
@@ -133,6 +134,8 @@ export default function App() {
   const handleTourComplete = useCallback(() => setShowTour(false), [])
 
   const { saveState, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
+
+  useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
 
   useEffect(() => {
     if (!imageSrc) {

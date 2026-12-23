@@ -34,7 +34,7 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
         ))}
         <button
           onClick={portraitCrop.handlePortraitCrop}
-          disabled={portraitCrop.loading || !hasImage}
+          disabled={portraitCrop.busy || !hasImage}
           className={`px-3 text-xs transition-colors bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 disabled:opacity-50 disabled:cursor-not-allowed ${
             compact ? 'shrink-0 py-1.5 rounded-full' : 'py-2 rounded-lg'
           }`}
