@@ -25,6 +25,8 @@ import { actionClass } from './panels/panelUtils'
 import { usePanelState } from './panels/usePanelState'
 import type { EditorPanelsProps } from './panels/types'
 import { INITIAL_EDIT_STATE } from '../constants'
+import { useKeepPhotoInView } from '../hooks/useKeepPhotoInView'
+import { useKeyboardInset } from '../hooks/useKeyboardInset'
 
 const HSLPanel = lazy(() => import('./HSLPanel').then((m) => ({ default: m.HSLPanel })))
 const CurvesPanel = lazy(() => import('./CurvesPanel').then((m) => ({ default: m.CurvesPanel })))
@@ -47,7 +49,7 @@ const DateStampPanel = lazy(() => import('./DateStampPanel').then((m) => ({ defa
 
 export type MobileBottomTrayProps = EditorPanelsProps
 
-const GROUP_TITLE = 'text-[10px] font-medium text-zinc-500/70 uppercase tracking-wider'
+const GROUP_TITLE = 'text-[10px] font-medium text-zinc-500 uppercase tracking-wider'
 
 function PanelLoader() {
   return <div className="flex items-center justify-center py-4 text-zinc-500 text-xs">Loading...</div>
@@ -56,7 +58,7 @@ function PanelLoader() {
 function TrayGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h4 className={`${GROUP_TITLE} mb-1.5`}>{title}</h4>
+      <h3 className={`${GROUP_TITLE} mb-1.5`}>{title}</h3>
       {children}
     </div>
   )
@@ -69,6 +71,11 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
   const [subPanel, setSubPanel] = useState<string | null>(null)
   const [showMore, setShowMore] = useState<boolean>(false)
   const moreRef = useRef<HTMLDivElement | null>(null)
+  const sheetRef = useRef<HTMLDivElement | null>(null)
+  /** Bottom bar button pressed last; focus returns there when the sheet closes */
+  const tabButtonRef = useRef<HTMLButtonElement | null>(null)
+  const keyboardInset = useKeyboardInset()
+  useKeepPhotoInView(sheetRef, activeCategory !== null, canvasRef)
   const state = usePanelState(imageSrc, canvasRef, props.onApplyChange)
   const features = getFeaturePanelProps(props)
   const { selectionMask, ...editState } = props.editState
@@ -84,19 +91,34 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
   }, [])
 
   const isMoreTabActive = MORE_TABS.some((t) => t.id === activeCategory)
+  const activeLabel = [...PRIMARY_TABS, ...MORE_TABS].find((t) => t.id === activeCategory)?.label
+
+  const closeSheet = useCallback(() => {
+    setActiveCategory(null)
+    setSubPanel(null)
+    setShowMore(false)
+    tabButtonRef.current?.focus()
+  }, [])
+
+  // Screen reader and keyboard users land in the panel they just opened
+  useEffect(() => {
+    if (activeCategory) sheetRef.current?.focus({ preventScroll: true })
+    sheetRef.current?.scrollTo(0, 0)
+  }, [activeCategory, subPanel])
+
+  useEffect(() => {
+    const field = document.activeElement
+    if (keyboardInset > 0 && field && sheetRef.current?.contains(field)) field.scrollIntoView({ block: 'center' })
+  }, [keyboardInset])
 
   useEffect(() => {
     if (!activeCategory && !showMore) return
     const handleBack = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setActiveCategory(null)
-        setSubPanel(null)
-        setShowMore(false)
-      }
+      if (e.key === 'Escape') closeSheet()
     }
     window.addEventListener('keydown', handleBack)
     return () => window.removeEventListener('keydown', handleBack)
-  }, [activeCategory, showMore])
+  }, [activeCategory, showMore, closeSheet])
 
   useEffect(() => {
     if (!showMore) return
@@ -164,7 +186,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
         if (subPanel === 'transform') {
           return (
             <div className="px-1 space-y-3">
-              <h4 className={GROUP_TITLE}>Transform</h4>
+              <h3 className={GROUP_TITLE}>Transform</h3>
               <TransformPanel {...edit} />
             </div>
           )
@@ -201,7 +223,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
           <div className="space-y-3 px-1">
             <DrawPanel {...edit} selectionMask={selectionMask} onEditSelection={onEditSelection} />
             <div>
-              <h4 className={`${GROUP_TITLE} mb-1.5 mt-2`}>Quick Shapes</h4>
+              <h3 className={`${GROUP_TITLE} mb-1.5 mt-2`}>Quick Shapes</h3>
               <ShapeButtons applyChange={applyChange} compact />
             </div>
           </div>
@@ -222,7 +244,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
                 onClick={() => setSubPanel('stickers')}
                 className="flex-1 py-2 text-sm bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded-lg"
               >
-                📎 Stickers
+                <span aria-hidden>📎</span> Stickers
               </button>
             </div>
             <Suspense fallback={<PanelLoader />}>
@@ -268,20 +290,24 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none lg:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-40 pointer-events-none lg:hidden touch-targets" style={{ bottom: keyboardInset }}>
       {/* Slide-up panel */}
       {activeCategory && (
         <div
-          className="pointer-events-auto bg-zinc-900/80 backdrop-blur-xl border-t border-zinc-700/50 rounded-t-2xl max-h-[38vh] overflow-y-auto overscroll-contain"
+          ref={sheetRef}
+          role="region"
+          aria-label={activeLabel}
+          tabIndex={-1}
+          className={`${showMore ? 'landscape:hidden ' : ''}safe-area-x outline-none pointer-events-auto bg-zinc-900/90 backdrop-blur-xl border-t border-zinc-700/50 rounded-t-2xl max-h-[38vh] overflow-y-auto overscroll-contain`}
           style={{ WebkitOverflowScrolling: 'touch' }}
         >
-          <div className="sticky top-0 z-10 bg-zinc-900/80 backdrop-blur-xl px-4 pt-2 pb-1.5 flex items-center justify-between border-b border-zinc-800/50">
+          <div className="sticky top-0 z-10 bg-zinc-900/90 backdrop-blur-xl px-4 pt-2 pb-1.5 pointer-coarse:py-0 flex items-center justify-between border-b border-zinc-800/50">
             {subPanel ? (
-              <button onClick={() => setSubPanel(null)} className="text-xs text-indigo-400">← Back</button>
+              <button onClick={() => setSubPanel(null)} className="text-xs text-indigo-400 pointer-coarse:-ml-3 pointer-coarse:px-3"><span aria-hidden>←</span> Back</button>
             ) : (
-              <span className="text-xs font-medium text-zinc-300 capitalize">{activeCategory}</span>
+              <h2 className="text-xs font-medium text-zinc-300">{activeLabel}</h2>
             )}
-            <button onClick={() => { setActiveCategory(null); setSubPanel(null) }} className="text-xs text-zinc-500">Done</button>
+            <button onClick={closeSheet} className="text-xs text-zinc-300 pointer-coarse:-mr-3 pointer-coarse:px-3">Done</button>
           </div>
           <div className="px-3 py-2">
             <Suspense fallback={<PanelLoader />}>{renderPanel()}</Suspense>
@@ -293,20 +319,23 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
       {showMore && (
         <div
           ref={moreRef}
-          className="pointer-events-auto bg-zinc-900/90 backdrop-blur-xl border-t border-zinc-700/50 rounded-t-2xl px-4 pt-3 pb-2"
+          role="region"
+          aria-label="More tools"
+          className="safe-area-x pointer-events-auto max-h-[calc(100dvh-6rem)] overflow-y-auto bg-zinc-900/90 backdrop-blur-xl border-t border-zinc-700/50 rounded-t-2xl px-4 pt-3 pb-2"
         >
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 landscape:grid-cols-6 gap-2">
             {MORE_TABS.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => toggleCategory(tab.id)}
+                aria-pressed={activeCategory === tab.id}
                 className={`flex flex-col items-center gap-1 py-2.5 rounded-xl transition-colors ${
                   activeCategory === tab.id
                     ? 'bg-indigo-500/15 text-indigo-400'
                     : 'text-zinc-400 active:bg-zinc-800 hover:bg-zinc-800/50'
                 }`}
               >
-                <span className="text-xl leading-none">{tab.icon}</span>
+                <span className="text-xl leading-none" aria-hidden>{tab.icon}</span>
                 <span className="text-[11px] leading-tight">{tab.label}</span>
               </button>
             ))}
@@ -315,36 +344,43 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
       )}
 
       {/* Primary tab bar */}
-      <div className="pointer-events-auto bg-zinc-900/85 backdrop-blur-xl border-t border-zinc-700/50 safe-area-bottom">
+      <nav
+        aria-label="Editing tools"
+        hidden={keyboardInset > 0}
+        onClick={(e) => { tabButtonRef.current = (e.target as HTMLElement).closest('button') }}
+        className="pointer-events-auto bg-zinc-900/90 backdrop-blur-xl border-t border-zinc-700/50 safe-area-bottom safe-area-x"
+      >
         <div className="flex justify-around px-1 py-2">
           {PRIMARY_TABS.map((cat) => (
             <button
               key={cat.id}
               data-tour={cat.id}
               onClick={() => toggleCategory(cat.id)}
+              aria-expanded={activeCategory === cat.id}
               className={`flex flex-col items-center gap-0.5 px-0.5 py-1 rounded-lg transition-colors flex-1 min-w-0 max-w-[48px] ${
                 activeCategory === cat.id
                   ? 'text-indigo-400'
                   : 'text-zinc-400 active:text-zinc-200'
               }`}
             >
-              <span className="text-lg leading-none">{cat.icon}</span>
-              <span className="text-[10px] leading-tight">{cat.label}</span>
+              <span className="text-lg leading-none" aria-hidden>{cat.icon}</span>
+              <span className="text-[10px] max-[359px]:text-[9px] max-[359px]:tracking-tight leading-tight">{cat.label}</span>
             </button>
           ))}
           <button
             onClick={() => setShowMore((v) => !v)}
+            aria-expanded={showMore}
             className={`flex flex-col items-center gap-0.5 px-0.5 py-1 rounded-lg transition-colors flex-1 min-w-0 max-w-[48px] ${
               showMore || isMoreTabActive
                 ? 'text-indigo-400'
                 : 'text-zinc-400 active:text-zinc-200'
             }`}
           >
-            <span className="text-lg leading-none">⋯</span>
-            <span className="text-[10px] leading-tight">More</span>
+            <span className="text-lg leading-none" aria-hidden>⋯</span>
+            <span className="text-[10px] max-[359px]:text-[9px] max-[359px]:tracking-tight leading-tight">More</span>
           </button>
         </div>
-      </div>
+      </nav>
     </div>
   )
 }

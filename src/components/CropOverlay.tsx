@@ -241,7 +241,7 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
         return (
           <div
             key={id}
-            className="absolute w-2 h-2 bg-white border border-zinc-800 z-20"
+            className="absolute w-2 h-2 bg-white border border-zinc-800 z-20 after:absolute after:-inset-1.5 pointer-coarse:after:-inset-4"
             style={{
               left: `calc(${pct(hx)} - ${HANDLE_SIZE / 2}px)`,
               top: `calc(${pct(hy)} - ${HANDLE_SIZE / 2}px)`,
