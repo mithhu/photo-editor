@@ -25,6 +25,7 @@ export function getFeaturePanelProps({
   imageSrc,
   onImageReplace,
   canvasRef,
+  getUnedited,
   onApplyChange,
 }: EditorPanelsProps) {
   const faceStickers = editState.faceStickers ?? []
@@ -33,7 +34,7 @@ export function getFeaturePanelProps({
   const updates = { onUpdate: applyChange, onSliderUpdate: applyNestedSliderChange }
 
   return {
-    aiTools: { imageSrc, onImageReplace, canvasRef, onApplyChange },
+    aiTools: { imageSrc, onImageReplace, getUnedited, onApplyChange },
     photoScore: { canvasRef },
     beauty: {
       beauty: editState.beauty,

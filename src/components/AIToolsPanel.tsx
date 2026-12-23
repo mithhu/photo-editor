@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, type RefObject, type ChangeEvent } from 'react'
+import { useState, useRef, useMemo, type ChangeEvent } from 'react'
 import { tabListProps, tabProps } from '../utils/tabs'
 import { removeBackground } from '../utils/backgroundRemoval'
 import {
@@ -28,11 +28,11 @@ interface FilterSuggestion {
 interface AIToolsPanelProps {
   imageSrc: string | null
   onImageReplace: (dataUrl: string) => void
-  canvasRef?: RefObject<HTMLCanvasElement | null>
+  getUnedited: () => Promise<HTMLCanvasElement>
   onApplyChange?: (updater: ((prev: EditState) => EditState) | Partial<EditState>) => void
 }
 
-export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChange }: AIToolsPanelProps): React.JSX.Element {
+export function AIToolsPanel({ imageSrc, onImageReplace, getUnedited, onApplyChange }: AIToolsPanelProps): React.JSX.Element {
   const { running, cutout } = useAiJobs()
   const { handlePortraitCrop } = usePortraitCrop(imageSrc, onApplyChange!)
   /** One at a time: each of these replaces the photo */
@@ -145,19 +145,15 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
     if (imageSrc) void aiJobs.run('denoise', (job) => denoisePhoto(imageSrc, denoiseStrength, job), (result) => { onImageReplace(result) })
   }
 
-  const handleSuggestFilters = (): void => {
-    if (!canvasRef?.current) return
+  const handleSuggestFilters = async (): Promise<void> => {
     setSuggestLoading(true)
-    setTimeout(() => {
-      try {
-        const results = suggestFilters(canvasRef.current!)
-        setSuggestions(results)
-      } catch {
-        setSuggestions(null)
-      } finally {
-        setSuggestLoading(false)
-      }
-    }, 50)
+    try {
+      setSuggestions(suggestFilters(await getUnedited()))
+    } catch {
+      setSuggestions(null)
+    } finally {
+      setSuggestLoading(false)
+    }
   }
 
   return (
@@ -477,7 +473,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
       <div className="bg-zinc-900/80 rounded-xl p-4 border border-zinc-800">
         <h4 className="text-xs text-zinc-400 font-medium mb-2">Filter Suggestions</h4>
         <button
-          onClick={handleSuggestFilters}
+          onClick={() => void handleSuggestFilters()}
           disabled={suggestLoading}
           className="w-full py-2 text-sm bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400 border border-emerald-500/30 rounded-lg transition-colors disabled:opacity-50"
         >

@@ -33,6 +33,8 @@ export interface EditorPanelsProps extends Omit<PanelProps, 'editState' | 'compa
   imageSrc: string | null
   onImageReplace: (src: string) => void
   canvasRef: RefObject<HTMLCanvasElement | null>
+  /** The open photo in its current crop, without any other edit */
+  getUnedited: () => Promise<HTMLCanvasElement>
   onEditSelection: (op: SelectionCommand) => void
   onApplyChange: ApplyChange
 }

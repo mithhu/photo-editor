@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent } from 'react'
 import { useExposureSuggestions } from '../../hooks/useExposureSuggestions'
 import { useFilterPreviews } from '../../hooks/useFilterPreviews'
 import { usePortraitCrop } from '../../hooks/usePortraitCrop'
@@ -14,14 +14,14 @@ export interface ImageDims {
  * State behind the panels that isn't part of the edit itself. It lives in the
  * layout component so it survives when the mobile tray unmounts a panel on tab change.
  */
-export function usePanelState(imageSrc: string | null, canvasRef: RefObject<HTMLCanvasElement | null>, applyChange: ApplyChange) {
+export function usePanelState(imageSrc: string | null, getUnedited: () => Promise<HTMLCanvasElement>, applyChange: ApplyChange) {
   const [expandedTextId, setExpandedTextId] = useState<string | null>(null)
   const [filterCategory, setFilterCategory] = useState<string>('popular')
   const [filmCategory, setFilmCategory] = useState<string>('classic')
   const [imageDims, setImageDims] = useState<ImageDims | null>(null)
   const [lutError, setLutError] = useState<string | null>(null)
   const filterPreviews = useFilterPreviews(imageSrc)
-  const exposure = useExposureSuggestions(canvasRef)
+  const exposure = useExposureSuggestions(imageSrc, getUnedited)
   const portraitCrop = usePortraitCrop(imageSrc, applyChange)
 
   useEffect(() => {

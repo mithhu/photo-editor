@@ -54,7 +54,7 @@ export interface EditorSidebarProps extends EditorPanelsProps {
 /** Desktop right-hand column: every panel, one below the other */
 export function EditorSidebar(props: EditorSidebarProps) {
   const { applyChange, applySliderChange, applyNestedSliderChange, onAddText, imageSrc, canvasRef, onEditSelection, historyIndex, historyLength } = props
-  const state = usePanelState(imageSrc, canvasRef, props.onApplyChange)
+  const state = usePanelState(imageSrc, props.getUnedited, props.onApplyChange)
   const features = getFeaturePanelProps(props)
   const { selectionMask, ...editState } = props.editState
   const edit = { editState, applyChange, applySliderChange, applyNestedSliderChange }

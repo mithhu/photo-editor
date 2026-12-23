@@ -1,32 +1,34 @@
-import { useState, useCallback, RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getExposureSuggestions, type ExposureSuggestion } from '../utils/exposureSuggestions'
 
-export function useExposureSuggestions(canvasRef: RefObject<HTMLCanvasElement | null>): {
-  suggestions: ExposureSuggestion[]
+export function useExposureSuggestions(imageSrc: string | null, getUnedited: () => Promise<HTMLCanvasElement>): {
+  /** Null until the photo has been analysed */
+  suggestions: ExposureSuggestion[] | null
   loading: boolean
   analyze: () => void
-  clear: () => void
 } {
-  const [suggestions, setSuggestions] = useState<ExposureSuggestion[]>([])
+  const [suggestions, setSuggestions] = useState<ExposureSuggestion[] | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
+  const runRef = useRef<number>(0)
 
-  const analyze = useCallback(() => {
-    const canvas = canvasRef?.current
-    if (!canvas) return
+  // Another photo needs its own advice
+  useEffect(() => () => {
+    runRef.current++
+    setSuggestions(null)
+    setLoading(false)
+  }, [imageSrc])
+
+  const analyze = useCallback(async (): Promise<void> => {
+    const run = ++runRef.current
     setLoading(true)
-    requestAnimationFrame(() => {
-      try {
-        const results: ExposureSuggestion[] = getExposureSuggestions(canvas)
-        setSuggestions(results)
-      } catch {
-        setSuggestions([])
-      } finally {
-        setLoading(false)
-      }
-    })
-  }, [canvasRef])
+    let results: ExposureSuggestion[] | null = null
+    try {
+      results = getExposureSuggestions(await getUnedited())
+    } catch { /* The button comes back, to try again */ }
+    if (run !== runRef.current) return
+    setSuggestions(results)
+    setLoading(false)
+  }, [getUnedited])
 
-  const clear = useCallback(() => setSuggestions([]), [])
-
-  return { suggestions, loading, analyze, clear }
+  return { suggestions, loading, analyze: () => void analyze() }
 }

@@ -1,93 +1,98 @@
 /**
- * Analyze an image on the canvas and return optimal edit settings.
- * One-tap enhancement: adjusts exposure, contrast, saturation, and optionally beauty.
+ * One-tap enhancement: works out tone and colour settings for an unedited photo.
+ * It moves the photo part of the way towards a well-exposed one, so night scenes
+ * stay dark and snow stays bright.
  */
-
+import { exposeValue, exposureForStops, toneFromSliders, toneGrey } from '../render/toneMath'
 import type { BeautySettings, ReshapeSettings } from '../types'
+import { measureCanvas, type PhotoStats } from './photoStats'
 
-interface EnhanceResult {
+export interface ToneFix {
   brightness: number
   contrast: number
   exposure: number
+  highlights: number
+  shadows: number
   saturation: number
   vibrance: number
   warmth: number
+}
+
+interface EnhanceResult extends ToneFix {
   beauty: BeautySettings
   reshape: ReshapeSettings
 }
 
-export function analyzeAndEnhance(canvas: HTMLCanvasElement): EnhanceResult {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-  const imageData: ImageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-  const d: Uint8ClampedArray = imageData.data
+const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+const round = (v: number): number => Math.round(v * 100) / 100
 
-  const histogram: number[] = new Array(256).fill(0)
-  let totalR: number = 0, totalG: number = 0, totalB: number = 0
-  const pixelCount: number = d.length / 4
+/** Photos whose middle brightness is in this range are left alone */
+const DARKEST_MIDDLE = 0.38
+const BRIGHTEST_MIDDLE = 0.6
+/** Photos store gamma-coded values: doubling one takes this many stops */
+const STOPS_PER_DOUBLING = 2.2
 
-  for (let i = 0; i < d.length; i += 4) {
-    const lum: number = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])
-    histogram[lum]++
-    totalR += d[i]
-    totalG += d[i + 1]
-    totalB += d[i + 2]
+/** Exposure slider value that brings a photo closer to a normal brightness; 1 if it is fine already */
+export function suggestExposure({ percentile, mean }: PhotoStats): number {
+  const stopsTo = (from: number, to: number): number => Math.log2(to / Math.max(0.02, from)) * STOPS_PER_DOUBLING
+  // The median alone is fooled by a dark backdrop or a bright sky
+  const middle = (percentile(0.5) + mean) / 2
+  const white = percentile(0.99)
+  let stops = 0
+  if (middle > BRIGHTEST_MIDDLE) {
+    // Only a little: what is burnt out would turn grey
+    stops = Math.max(-0.4, stopsTo(middle, BRIGHTEST_MIDDLE) * 0.5)
+  } else if (middle < DARKEST_MIDDLE) {
+    // A photo that already has bright areas (a window, a face in the dark) would lose them
+    stops = stopsTo(middle, DARKEST_MIDDLE) * 0.6 * clamp((1.15 - percentile(0.95)) / 0.4, 0.3, 1)
+    // Nothing near white means the whole photo is too dark
+    if (white < 0.8) stops = Math.max(stops, stopsTo(white, 0.85) * 0.8)
   }
+  return Math.abs(stops) < 0.1 ? 1 : round(exposureForStops(clamp(stops, -0.4, 1.5)))
+}
 
-  let cumulative: number = 0
-  let low: number = 0, high: number = 255
-  for (let i = 0; i < 256; i++) {
-    cumulative += histogram[i]
-    if (cumulative / pixelCount >= 0.01) { low = i; break }
-  }
-  cumulative = 0
-  for (let i = 255; i >= 0; i--) {
-    cumulative += histogram[i]
-    if (cumulative / pixelCount >= 0.01) { high = i; break }
-  }
+/** Contrast slider value that makes better use of the range from black (`low`) to white (`high`) */
+export function suggestContrast(low: number, high: number, middle: number): number {
+  const range = Math.max(0.05, high - low)
+  // Contrast darkens whatever is below half, so a dark photo gets less
+  const room = clamp((middle - 0.15) / 0.25, 0, 1)
+  return range >= 0.8 ? 1 : round(1 + Math.min(0.4, 0.8 - range) * room)
+}
 
-  const avgLum: number = histogram.reduce((sum, count, i) => sum + count * i, 0) / pixelCount
+export function enhanceTone(stats: PhotoStats): ToneFix {
+  const { percentile, colorfulness, grey } = stats
+  const exposure = suggestExposure(stats)
+  const { gain } = toneFromSliders({ exposure, highlights: 1, shadows: 1 })
 
-  const avgR: number = totalR / pixelCount
-  const avgG: number = totalG / pixelCount
-  const avgB: number = totalB / pixelCount
-  const avgSat: number = Math.max(avgR, avgG, avgB) - Math.min(avgR, avgG, avgB)
+  // Deep shadows open up a little; nearly white areas come down a little
+  const dark = exposeValue(percentile(0.2), gain)
+  const bright = exposeValue(percentile(0.95), gain)
+  const shadows = round(1 + clamp((0.22 - dark) * 0.7, 0, 0.12))
+  const highlights = round(1 - clamp((bright - 0.88) * 1.2, 0, 0.12))
 
-  const brightnessFactor: number = avgLum < 100
-    ? Math.min(1.4, 128 / Math.max(avgLum, 1))
-    : avgLum > 180
-      ? Math.max(0.7, 128 / avgLum)
-      : 1
+  const tone = toneFromSliders({ exposure, highlights, shadows })
+  const contrast = suggestContrast(toneGrey(percentile(0.01), tone), toneGrey(percentile(0.99), tone), toneGrey(percentile(0.5), tone))
 
-  const range: number = high - low
-  const contrastFactor: number = range < 200
-    ? Math.min(1.4, 220 / Math.max(range, 1))
-    : range > 240
-      ? 0.95
-      : 1
-
-  const exposureFactor: number = avgLum < 80
-    ? Math.min(1.3, 1 + (80 - avgLum) / 200)
-    : avgLum > 200
-      ? Math.max(0.8, 1 - (avgLum - 200) / 200)
-      : 1
-
-  const saturationFactor: number = avgSat < 40
-    ? Math.min(1.3, 1 + (40 - avgSat) / 100)
-    : avgSat < 70
-      ? Math.min(1.15, 1 + (70 - avgSat) / 200)
-      : 1
-
-  const vibranceBoost: number = avgSat < 50 ? 0.15 : 0.08
-
-  const warmthBoost: number = avgB > avgR + 10 ? 0.05 : 0
+  // Black and white photos have no colour to boost, and colourful ones need none
+  const dull = colorfulness < 0.015 ? 0 : clamp((0.3 - colorfulness) / 0.3, 0, 1)
+  const blueCast = grey ? grey.b - grey.r : 0
 
   return {
-    brightness: Math.round(brightnessFactor * 100) / 100,
-    contrast: Math.round(contrastFactor * 100) / 100,
-    exposure: Math.round(exposureFactor * 100) / 100,
-    saturation: Math.round(saturationFactor * 100) / 100,
-    vibrance: Math.round(vibranceBoost * 100) / 100,
-    warmth: warmthBoost,
+    brightness: 1,
+    contrast,
+    exposure,
+    highlights,
+    shadows,
+    saturation: 1,
+    vibrance: round(dull * 0.3),
+    // Half-way only: some of the blue may be the light of the scene
+    warmth: round(clamp((blueCast - 0.03) * 2, 0, 0.1)),
+  }
+}
+
+export function analyzeAndEnhance(unedited: HTMLCanvasElement): EnhanceResult {
+  return {
+    ...enhanceTone(measureCanvas(unedited)),
     beauty: { smooth: 10, blemish: 10, evenness: 8, brightenEyes: 12, teethWhiten: 8 },
     reshape: { slimFace: 15, biggerEyes: 10, noseSlim: 5, jawline: 10 },
   }

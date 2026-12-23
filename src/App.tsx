@@ -142,6 +142,14 @@ export default function App() {
     return editorRef.current.frameLikePreview(src)
   }, [originalImageSrc, imageSrc])
 
+  const imageSrcRef = useRef<string | null>(imageSrc)
+  useEffect(() => { imageSrcRef.current = imageSrc }, [imageSrc])
+  /** The photo in its current crop without other edits, so advice doesn't depend on edits already made */
+  const getUnedited = useCallback(async () => {
+    if (!editorRef.current || !imageSrc) throw new Error('The editor is still loading')
+    return editorRef.current.frameLikePreview(imageSrc)
+  }, [imageSrc])
+
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
   const faceToolsRecovery = useFaceToolsRecovery()
@@ -249,10 +257,17 @@ export default function App() {
     } catch { /* storage unavailable */ }
   }
 
-  const handleAutoEnhance = (): void => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const { beauty: beautyHint, reshape: reshapeHint, ...adjustments } = analyzeAndEnhance(canvas)
+  const handleAutoEnhance = async (): Promise<void> => {
+    let unedited: HTMLCanvasElement
+    try {
+      unedited = await getUnedited()
+    } catch {
+      announce('The photo is still loading. Try again in a moment.')
+      return
+    }
+    // Another photo may have been opened meanwhile
+    if (imageSrcRef.current !== imageSrc) return
+    const { beauty: beautyHint, reshape: reshapeHint, ...adjustments } = analyzeAndEnhance(unedited)
     applyChange((prev: EditState) => ({
       ...prev,
       ...adjustments,
@@ -446,7 +461,7 @@ export default function App() {
         canRedo={canRedo}
         showCompare={showCompare}
         onToggleCompare={() => setShowCompare((v) => !v)}
-        onAutoEnhance={handleAutoEnhance}
+        onAutoEnhance={() => void handleAutoEnhance()}
         onNewImage={handleNewImage}
         onDownload={handleDownload}
         onShare={() => setShowShareModal(true)}
@@ -486,6 +501,7 @@ export default function App() {
               imageSrc={imageSrc}
               onImageReplace={handleImageReplace}
               canvasRef={canvasRef}
+              getUnedited={getUnedited}
               onApplyChange={applyChange}
               onEditSelection={editSelection}
             />
@@ -503,6 +519,7 @@ export default function App() {
             imageSrc={imageSrc}
             onImageReplace={handleImageReplace}
             canvasRef={canvasRef}
+            getUnedited={getUnedited}
             onApplyChange={applyChange}
             onEditSelection={editSelection}
           />

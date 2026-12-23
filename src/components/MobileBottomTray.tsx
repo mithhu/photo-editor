@@ -76,7 +76,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
   const tabButtonRef = useRef<HTMLButtonElement | null>(null)
   const keyboardInset = useKeyboardInset()
   useKeepPhotoInView(sheetRef, activeCategory !== null, canvasRef)
-  const state = usePanelState(imageSrc, canvasRef, props.onApplyChange)
+  const state = usePanelState(imageSrc, props.getUnedited, props.onApplyChange)
   const features = getFeaturePanelProps(props)
   const { selectionMask, ...editState } = props.editState
   const edit = { editState, applyChange, applySliderChange, applyNestedSliderChange, compact: true }

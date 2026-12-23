@@ -8,14 +8,15 @@ interface Suggestion {
 }
 
 interface SuggestionChipsProps {
-  suggestions: Suggestion[]
+  /** Null until the photo has been analysed */
+  suggestions: Suggestion[] | null
   loading: boolean
   onAnalyze: () => void
   onApply: (changes: Partial<EditState>) => void
 }
 
 export function SuggestionChips({ suggestions, loading, onAnalyze, onApply }: SuggestionChipsProps) {
-  if (!suggestions.length && !loading) {
+  if (!suggestions && !loading) {
     return (
       <button
         onClick={onAnalyze}
@@ -26,13 +27,17 @@ export function SuggestionChips({ suggestions, loading, onAnalyze, onApply }: Su
     )
   }
 
-  if (loading) {
+  if (!suggestions || loading) {
     return (
       <div role="status" className="flex items-center gap-2 py-1.5 px-2">
         <div className="w-3 h-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin shrink-0" />
         <span className="text-xs text-zinc-400">Analyzing...</span>
       </div>
     )
+  }
+
+  if (!suggestions.length) {
+    return <p role="status" className="py-1.5 text-xs text-zinc-400">This photo looks well exposed. Nothing to fix.</p>
   }
 
   return (
