@@ -19,6 +19,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
   const brushColorInput = (
     <input
       type="color"
+      aria-label="Brush color"
       value={brushColor}
       onChange={(e: ChangeEvent<HTMLInputElement>) => applyChange({ brushColor: e.target.value })}
       className={`rounded cursor-pointer border border-zinc-700 ${compact ? 'w-10 h-10 shrink-0' : 'w-8 h-8'}`}
@@ -30,7 +31,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
 
   return (
     <div className={compact ? 'space-y-3' : ''}>
-      <div className={compact ? 'flex gap-2' : 'grid grid-cols-3 gap-2 mb-4'}>
+      <div role="group" aria-label="Drawing tools" className={compact ? 'flex gap-2' : 'grid grid-cols-3 gap-2 mb-4'}>
         {DRAWING_TOOLS.map((tool) => {
           const isActive = drawingMode === tool.id
           const handleClick = () => applyChange({ drawingMode: isActive ? null : tool.id, ...tool.clears })
@@ -38,7 +39,9 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
             <button
               key={tool.id}
               onClick={handleClick}
+              aria-pressed={isActive}
               title={tool.compactTitle}
+              aria-label={tool.compactTitle}
               className={`text-sm rounded-lg ${tool.compactIcon ? 'shrink-0 w-10 h-10' : 'flex-1 py-2'} ${optionClass(isActive, true)}`}
             >
               {tool.compactIcon ?? tool.label}
@@ -47,6 +50,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
             <button
               key={tool.id}
               onClick={handleClick}
+              aria-pressed={isActive}
               title={tool.label}
               className={`flex flex-col items-center gap-1 py-2.5 rounded-lg transition-colors ${
                 isActive ? 'bg-indigo-500 text-white font-medium' : optionClass(false)
@@ -108,6 +112,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
             onClick={() => applyChange({ drawingMode: 'picker' })}
             className="w-8 h-8 flex items-center justify-center bg-zinc-700 hover:bg-zinc-600 rounded border border-zinc-600 text-sm"
             title="Pick color from image"
+            aria-label="Pick color from image"
           >
             💧
           </button>

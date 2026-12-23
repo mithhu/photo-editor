@@ -10,7 +10,7 @@ export function patchGroup<K extends GroupKey>(apply: (updater: EditUpdater) => 
 
 /** Colours of an on/off or pick-one button */
 export function optionClass(active: boolean, compact?: boolean): string {
-  if (active) return 'bg-indigo-500 text-zinc-900 font-medium'
+  if (active) return 'bg-indigo-500 text-white font-medium'
   return compact ? 'bg-zinc-700 text-zinc-300' : 'bg-zinc-700 hover:bg-zinc-600 text-zinc-300'
 }
 

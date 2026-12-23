@@ -13,11 +13,12 @@ export function TiltShiftPanel({ editState, applyChange, applyNestedSliderChange
 
   return (
     <PanelSection title="Focus / Tilt-Shift" compact={compact}>
-      <div className={`flex gap-2 ${compact ? 'mb-2' : 'mb-3'}`}>
+      <div role="group" aria-label="Focus shape" className={`flex gap-2 ${compact ? 'mb-2' : 'mb-3'}`}>
         {MODES.map((m) => (
           <button
             key={m.id}
             onClick={() => patchGroup(applyChange, 'tiltShift', { mode: m.id })}
+            aria-pressed={mode === m.id}
             className={`flex-1 py-1.5 text-xs rounded-lg transition-colors ${optionClass(mode === m.id, compact)}`}
           >
             {m.label}

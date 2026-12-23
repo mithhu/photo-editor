@@ -23,6 +23,7 @@ export function SplitTonePanel({ splitTone, onChange }: SplitTonePanelProps) {
           <span className="text-xs text-zinc-400 font-medium block mb-2">Highlights</span>
           <Slider
             label="Hue"
+            name="Highlights hue"
             value={st.highlightHue}
             onChange={(v) => onChange({ ...st, highlightHue: v })}
             min={0}
@@ -32,6 +33,7 @@ export function SplitTonePanel({ splitTone, onChange }: SplitTonePanelProps) {
           />
           <Slider
             label="Saturation"
+            name="Highlights saturation"
             value={st.highlightSat}
             onChange={(v) => onChange({ ...st, highlightSat: v })}
             min={0}
@@ -44,6 +46,7 @@ export function SplitTonePanel({ splitTone, onChange }: SplitTonePanelProps) {
           <span className="text-xs text-zinc-400 font-medium block mb-2">Shadows</span>
           <Slider
             label="Hue"
+            name="Shadows hue"
             value={st.shadowHue}
             onChange={(v) => onChange({ ...st, shadowHue: v })}
             min={0}
@@ -53,6 +56,7 @@ export function SplitTonePanel({ splitTone, onChange }: SplitTonePanelProps) {
           />
           <Slider
             label="Saturation"
+            name="Shadows saturation"
             value={st.shadowSat}
             onChange={(v) => onChange({ ...st, shadowSat: v })}
             min={0}

@@ -42,10 +42,12 @@ export function GradientMapPanel({ editState, applyChange }: GradientMapPanelPro
         <h3 className="text-sm font-semibold text-zinc-300">Gradient Map / Duotone</h3>
         <button
           onClick={() => update({ enabled: !gm.enabled })}
+          aria-label="Gradient map on/off"
+          aria-pressed={gm.enabled}
           className={`px-2.5 py-1 text-[10px] font-medium rounded-md transition-colors ${
             gm.enabled
               ? 'bg-indigo-500 text-white'
-              : 'bg-zinc-700 text-zinc-400 hover:bg-zinc-600'
+              : 'bg-zinc-700 text-zinc-300 hover:bg-zinc-600'
           }`}
         >
           {gm.enabled ? 'ON' : 'OFF'}
@@ -54,10 +56,11 @@ export function GradientMapPanel({ editState, applyChange }: GradientMapPanelPro
 
       {gm.enabled && (
         <div className="space-y-4">
-          <div className="grid grid-cols-4 gap-1.5">
+          <div role="group" aria-label="Gradient colors" className="grid grid-cols-4 gap-1.5">
             {PRESETS.map((p) => (
               <button
                 key={p.id}
+                aria-pressed={activePreset === p.id}
                 onClick={() => {
                   setActivePreset(p.id)
                   update({ shadows: p.shadows, highlights: p.highlights })
@@ -79,11 +82,12 @@ export function GradientMapPanel({ editState, applyChange }: GradientMapPanelPro
             ))}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 flex-1">
               <span className="text-[10px] text-zinc-500 uppercase w-16 shrink-0">Shadows</span>
               <input
                 type="color"
+                aria-label="Shadow color"
                 value={gm.shadows || '#1a1a2e'}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setActivePreset(null); update({ shadows: e.target.value }) }}
                 className="w-8 h-6 rounded cursor-pointer border border-zinc-700 bg-transparent"
@@ -94,6 +98,7 @@ export function GradientMapPanel({ editState, applyChange }: GradientMapPanelPro
               <span className="text-[10px] text-zinc-500 uppercase w-16 shrink-0">Highlights</span>
               <input
                 type="color"
+                aria-label="Highlight color"
                 value={gm.highlights || '#e8d5b7'}
                 onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setActivePreset(null); update({ highlights: e.target.value }) }}
                 className="w-8 h-6 rounded cursor-pointer border border-zinc-700 bg-transparent"
@@ -111,6 +116,8 @@ export function GradientMapPanel({ editState, applyChange }: GradientMapPanelPro
             <span className="text-xs text-zinc-400 w-16 shrink-0">Intensity</span>
             <input
               type="range"
+              aria-label="Gradient intensity"
+              aria-valuetext={`${Math.round((gm.intensity ?? 0.7) * 100)}%`}
               min="0"
               max="100"
               value={Math.round((gm.intensity ?? 0.7) * 100)}
@@ -123,6 +130,7 @@ export function GradientMapPanel({ editState, applyChange }: GradientMapPanelPro
           </label>
 
           <button
+            aria-label="Reset gradient map"
             onClick={() => applyChange({ gradientMap: { enabled: false, shadows: '#1a1a2e', highlights: '#e8d5b7', intensity: 0.7 } })}
             className="w-full py-1.5 text-xs text-zinc-500 hover:text-zinc-300 bg-zinc-800/60 hover:bg-zinc-800 rounded-lg transition-colors"
           >

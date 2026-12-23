@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react'
+import { tabListProps, tabProps } from '../utils/tabs'
 import { FACE_STICKER_CATEGORIES, type FaceStickerDef } from '../data/faceStickers'
 import type { FaceKeypoint, FaceStickerInstance, EditState } from '../types'
 
@@ -83,10 +84,11 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
       )}
 
       {/* Category tabs */}
-      <div className="flex gap-1 flex-wrap">
+      <div {...tabListProps('Sticker categories')} className="flex gap-1 flex-wrap">
         {FACE_STICKER_CATEGORIES.map((cat) => (
           <button
             key={cat.id}
+            {...tabProps(activeCat === cat.id)}
             onClick={() => setActiveCat(cat.id)}
             className={`px-2 py-1 text-[10px] rounded-md transition-colors ${
               activeCat === cat.id
@@ -100,18 +102,19 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
       </div>
 
       {/* Sticker grid */}
-      <div className="grid grid-cols-5 gap-1.5">
+      <div role="tabpanel" aria-label={activeCategory.label} className="grid grid-cols-5 gap-1.5">
         {activeCategory.stickers.map((sticker) => (
           <button
             key={sticker.id}
             onClick={() => addSticker(sticker)}
+            aria-label={`Add ${sticker.label}`}
             className="flex flex-col items-center gap-0.5 p-1.5 rounded-lg bg-zinc-800/60 hover:bg-zinc-700/80 transition-colors group"
             title={sticker.label}
           >
             <span className="text-xl group-hover:scale-110 transition-transform">
               {sticker.emoji}
             </span>
-            <span className="text-[8px] text-zinc-500 truncate w-full text-center">
+            <span className="text-[8px] text-zinc-500 group-hover:text-zinc-300 truncate w-full text-center">
               {sticker.label}
             </span>
           </button>
@@ -130,6 +133,8 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
               return (
                 <div
                   key={sticker.id}
+                  role="group"
+                  aria-label={`${sticker.stickerId} sticker`}
                   className="bg-zinc-800/60 rounded-lg p-2 space-y-1"
                 >
                   <div className="flex items-center gap-2">
@@ -148,15 +153,18 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
                     )}
                     <button
                       onClick={() => removeSticker(sticker.id)}
-                      className="text-zinc-600 hover:text-red-400 text-xs transition-colors"
+                      aria-label="Remove sticker"
+                      className="px-1 pointer-coarse:px-3 text-zinc-500 hover:text-red-400 text-xs transition-colors"
                     >
                       ✕
                     </button>
                   </div>
                   <div className="flex items-center gap-2">
-                    <label className="text-[9px] text-zinc-500 w-7">Size</label>
+                    <span className="text-[9px] text-zinc-500 w-7">Size</span>
                     <input
                       type="range"
+                      aria-label="Size"
+                      aria-valuetext={sticker.scale.toFixed(1)}
                       min={0.2}
                       max={4}
                       step={0.05}
@@ -169,9 +177,11 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <label className="text-[9px] text-zinc-500 w-7">Rot</label>
+                    <span className="text-[9px] text-zinc-500 w-7">Rot</span>
                     <input
                       type="range"
+                      aria-label="Rotation"
+                      aria-valuetext={`${sticker.rotation}°`}
                       min={-180}
                       max={180}
                       step={5}
@@ -184,9 +194,11 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <label className="text-[9px] text-zinc-500 w-7">Y Off</label>
+                    <span className="text-[9px] text-zinc-500 w-7">Y Off</span>
                     <input
                       type="range"
+                      aria-label="Height on the face"
+                      aria-valuetext={sticker.offsetY.toFixed(2)}
                       min={-1}
                       max={1}
                       step={0.02}

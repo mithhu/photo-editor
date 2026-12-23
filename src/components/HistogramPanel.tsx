@@ -80,13 +80,15 @@ export function HistogramPanel({ canvasRef }: HistogramPanelProps) {
         <div className="flex gap-1">
           <button
             onClick={() => setMode('rgb')}
-            className={`px-2 py-0.5 text-[10px] rounded ${mode === 'rgb' ? 'bg-indigo-500 text-white' : 'bg-zinc-700 text-zinc-400'}`}
+            aria-pressed={mode === 'rgb'}
+            className={`px-2 py-0.5 text-[10px] rounded ${mode === 'rgb' ? 'bg-indigo-500 text-white' : 'bg-zinc-700 text-zinc-300'}`}
           >
             RGB
           </button>
           <button
             onClick={() => setMode('luma')}
-            className={`px-2 py-0.5 text-[10px] rounded ${mode === 'luma' ? 'bg-indigo-500 text-white' : 'bg-zinc-700 text-zinc-400'}`}
+            aria-pressed={mode === 'luma'}
+            className={`px-2 py-0.5 text-[10px] rounded ${mode === 'luma' ? 'bg-indigo-500 text-white' : 'bg-zinc-700 text-zinc-300'}`}
           >
             Luma
           </button>
@@ -96,6 +98,8 @@ export function HistogramPanel({ canvasRef }: HistogramPanelProps) {
         ref={histCanvasRef}
         width={256}
         height={80}
+        role="img"
+        aria-label={mode === 'rgb' ? 'Histogram of red, green and blue' : 'Histogram of brightness'}
         className="w-full h-20 rounded bg-zinc-950 border border-zinc-800"
       />
     </div>

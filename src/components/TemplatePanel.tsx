@@ -1,3 +1,4 @@
+import { tabListProps, tabProps } from '../utils/tabs'
 import { useState } from 'react'
 import type { EditState } from '../types'
 import { TEXT_TEMPLATES, TEXT_TEMPLATE_CATEGORIES } from '../data/textTemplates'
@@ -431,20 +432,22 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
               value={templateName}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setTemplateName(e.target.value)}
               placeholder="Template name..."
-              className="flex-1 bg-zinc-800 text-sm text-zinc-200 rounded-lg px-3 py-2 border border-zinc-700 focus:border-indigo-500 outline-none"
+              aria-label="Template name"
+              className="flex-1 min-w-0 bg-zinc-800 text-sm text-zinc-200 rounded-lg px-3 py-2 border border-zinc-700 focus:border-indigo-500 outline-none"
               autoFocus
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => e.key === 'Enter' && saveTemplate()}
             />
             <button
               type="button"
               onClick={saveTemplate}
-              className="px-3 py-2 bg-indigo-500 text-zinc-900 rounded-lg text-xs font-medium"
+              className="px-3 py-2 bg-indigo-500 text-white rounded-lg text-xs font-medium"
             >
               Save
             </button>
             <button
               type="button"
               onClick={() => setShowSaveForm(false)}
+              aria-label="Cancel"
               className="px-2 py-2 bg-zinc-700 text-zinc-300 rounded-lg text-xs"
             >
               ✕
@@ -465,13 +468,14 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
                 <button
                   type="button"
                   onClick={() => applyCustomTemplate(t)}
+                  aria-pressed={isSelected}
                   className={`w-full p-3 rounded-lg text-center transition-all border ${
                     isSelected
                       ? 'bg-indigo-500/20 border-indigo-500 ring-1 ring-indigo-500/50'
                       : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 hover:border-indigo-500/50'
                   }`}
                 >
-                  <span className="text-2xl block mb-1">🎨</span>
+                  <span className="text-2xl block mb-1" aria-hidden>🎨</span>
                   <span className={`text-xs truncate block ${isSelected ? 'text-indigo-300 font-medium' : 'text-zinc-300'}`}>{t.name}</span>
                   {isSelected && <span className="block text-[9px] text-indigo-400 mt-0.5">Applied</span>}
                 </button>
@@ -481,7 +485,8 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
                     e.stopPropagation()
                     deleteCustomTemplate(t.id)
                   }}
-                  className="absolute top-1 right-1 w-5 h-5 bg-red-500/80 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                  aria-label={`Delete template ${t.name}`}
+                  className="dot absolute top-1 right-1 w-5 h-5 pointer-coarse:w-7 pointer-coarse:h-7 bg-red-600 text-white rounded-full text-xs opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
                 >
                   ×
                 </button>
@@ -493,15 +498,16 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
       )}
 
       {/* Category tabs */}
-      <div className="flex gap-1 mb-3 overflow-x-auto">
+      <div {...tabListProps('Template categories')} className="flex gap-1 mb-3 overflow-x-auto scrollbar-none">
         {categories.map((cat) => (
           <button
             key={cat.id}
+            {...tabProps(activeCategory === cat.id)}
             type="button"
             onClick={() => setActiveCategory(cat.id)}
             className={`px-3 py-1 text-xs rounded-full whitespace-nowrap transition-colors ${
               activeCategory === cat.id
-                ? 'bg-indigo-500 text-zinc-900'
+                ? 'bg-indigo-500 text-white'
                 : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
             }`}
           >
@@ -511,7 +517,7 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
       </div>
 
       {/* Template grid */}
-      <div className="grid grid-cols-2 gap-2">
+      <div role="tabpanel" aria-label="Templates" className="grid grid-cols-2 gap-2">
         {filtered.map((template) => {
           const isSelected = effectiveSelectedId === template.id
           return (
@@ -519,13 +525,14 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
               key={template.id}
               type="button"
               onClick={() => handleApplyTemplate(template)}
+              aria-pressed={isSelected}
               className={`p-3 rounded-lg text-center transition-all border ${
                 isSelected
                   ? 'bg-indigo-500/20 border-indigo-500 ring-1 ring-indigo-500/50'
                   : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 hover:border-indigo-500/50'
               }`}
             >
-              <span className="text-2xl block mb-1">{template.preview}</span>
+              <span className="text-2xl block mb-1" aria-hidden>{template.preview}</span>
               <span className={`text-xs ${isSelected ? 'text-indigo-300 font-medium' : 'text-zinc-300'}`}>
                 {template.name}
               </span>
@@ -541,15 +548,16 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
       <div className="mt-5 pt-4 border-t border-zinc-700">
         <h3 className="text-sm font-semibold text-zinc-300 mb-3">Text Templates</h3>
 
-        <div className="flex gap-1 mb-3 overflow-x-auto">
+        <div {...tabListProps('Text template categories')} className="flex gap-1 mb-3 overflow-x-auto scrollbar-none">
           {TEXT_TEMPLATE_CATEGORIES.map((cat) => (
             <button
               key={cat.id}
+              {...tabProps(textTemplateCategory === cat.id)}
               type="button"
               onClick={() => setTextTemplateCategory(cat.id)}
               className={`px-3 py-1 text-xs rounded-full whitespace-nowrap transition-colors ${
                 textTemplateCategory === cat.id
-                  ? 'bg-indigo-500 text-zinc-900'
+                  ? 'bg-indigo-500 text-white'
                   : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
               }`}
             >
@@ -558,7 +566,7 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div role="tabpanel" aria-label="Text templates" className="grid grid-cols-2 gap-2">
           {filteredTextTemplates.map((template) => {
             const isApplied = appliedTextTemplateId === template.id
             return (
@@ -566,13 +574,14 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
                 key={template.id}
                 type="button"
                 onClick={() => handleTextTemplate(template)}
+                aria-pressed={isApplied}
                 className={`p-3 rounded-lg text-center transition-all border ${
                   isApplied
                     ? 'bg-indigo-500/20 border-indigo-500 ring-1 ring-indigo-500/50'
                     : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 hover:border-indigo-500/50'
                 }`}
               >
-                <span className="text-2xl block mb-1">{template.preview}</span>
+                <span className="text-2xl block mb-1" aria-hidden>{template.preview}</span>
                 <span className={`text-xs truncate block ${isApplied ? 'text-indigo-300 font-medium' : 'text-zinc-300'}`}>
                   {template.name}
                 </span>

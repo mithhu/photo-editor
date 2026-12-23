@@ -1,4 +1,4 @@
-import type { ChangeEvent, ReactNode } from 'react'
+import { useId, type ChangeEvent, type ReactNode } from 'react'
 import { CROP_RATIOS } from '../../utils/cropUtils'
 import { CROP_RATIO_LABELS } from './config'
 import { OptionButton } from './OptionButton'
@@ -7,6 +7,7 @@ import type { PanelProps } from './types'
 import type { PanelState } from './usePanelState'
 
 const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 }
+const CROP_FIELD_NAMES = { x: 'X, left edge in percent', y: 'Y, top edge in percent', w: 'W, width in percent', h: 'H, height in percent' }
 
 interface CropPanelProps extends PanelProps {
   portraitCrop: PanelState['portraitCrop']
@@ -17,10 +18,11 @@ interface CropPanelProps extends PanelProps {
 
 export function CropPanel({ editState, applyChange, applyNestedSliderChange, portraitCrop, hasImage, compact, children }: CropPanelProps) {
   const { cropRatio, customCrop } = editState
+  const id = useId()
 
   return (
     <>
-      <div className={compact ? 'flex gap-2 overflow-x-auto pb-2 scrollbar-none' : 'flex flex-wrap gap-2'}>
+      <div role="group" aria-label="Crop shape" className={compact ? 'flex gap-2 overflow-x-auto pb-2 scrollbar-none' : 'flex flex-wrap gap-2'}>
         {CROP_RATIOS.map((r) => (
           <OptionButton
             key={r}
@@ -42,14 +44,16 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
           {portraitCrop.loading ? 'Detecting...' : 'Portrait'}
         </button>
       </div>
-      {portraitCrop.error && <div className={ERROR_BOX}>{portraitCrop.error}</div>}
+      {portraitCrop.error && <div role="alert" className={ERROR_BOX}>{portraitCrop.error}</div>}
       {!compact && cropRatio === 'custom' && (
         <div className="mt-4 grid grid-cols-2 gap-2">
           {(['x', 'y', 'w', 'h'] as const).map((k) => (
             <div key={k}>
-              <label className="text-xs text-zinc-500">{k.toUpperCase()}</label>
+              <label htmlFor={`${id}-${k}`} className="text-xs text-zinc-500">{k.toUpperCase()}</label>
               <input
+                id={`${id}-${k}`}
                 type="number"
+                aria-label={CROP_FIELD_NAMES[k]}
                 min={0}
                 max={100}
                 value={Math.round((customCrop ?? FULL_CROP)[k] * 100)}

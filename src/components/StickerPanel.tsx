@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react'
+import { EMOJI_NAMES } from '../data/emojiNames'
 import { STICKER_CATEGORIES, STICKER_DEFAULT_SIZE } from '../constants'
 
 interface StickerData {
@@ -39,13 +40,14 @@ export function StickerPanel({ onAddSticker }: StickerPanelProps) {
       {STICKER_CATEGORIES.map((category) => (
         <div key={category.id}>
           <p className="text-[10px] font-medium text-zinc-500 uppercase tracking-wide mb-2">{category.label}</p>
-          <div className="grid grid-cols-5 gap-2">
+          <div role="group" aria-label={category.label} className="grid grid-cols-5 gap-2">
             {category.emojis.map((emoji, i) => (
               <button
                 key={`${category.id}-${i}`}
                 onClick={() => handleStickerClick(emoji)}
                 className="aspect-square flex items-center justify-center text-2xl bg-zinc-700/80 hover:bg-zinc-600 rounded-lg transition-colors active:scale-95"
-                title={`Add ${emoji}`}
+                title={`Add ${EMOJI_NAMES[emoji] ?? emoji}`}
+                aria-label={`Add ${EMOJI_NAMES[emoji] ?? emoji}`}
               >
                 {emoji}
               </button>

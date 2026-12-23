@@ -13,12 +13,13 @@ export function LutPanel({ editState, applyChange, lut, compact }: LutPanelProps
 
   return (
     <>
-      <input ref={inputRef} type="file" accept=".cube" onChange={lut.handleImport} className="hidden" />
+      <input ref={inputRef} type="file" accept=".cube" aria-label="Choose a .cube file" onChange={lut.handleImport} className="hidden" />
       {editState.lutName ? (
         <div className={compact ? 'space-y-2' : 'space-y-3'}>
           <div className={`flex items-center gap-2 bg-zinc-800/60 rounded-lg border border-zinc-700/50 ${compact ? 'p-2' : 'p-2.5'}`}>
             <span className="text-xs text-indigo-400 font-mono truncate flex-1">{editState.lutName}</span>
             <button
+              aria-label="Clear color grading file"
               onClick={() => applyChange({ lut: null, lutName: null })}
               className="text-xs text-red-400 hover:text-red-300 shrink-0"
             >
@@ -39,7 +40,7 @@ export function LutPanel({ editState, applyChange, lut, compact }: LutPanelProps
           Import .cube File
         </button>
       )}
-      {lut.error && <div className={ERROR_BOX}>{lut.error}</div>}
+      {lut.error && <div role="alert" className={ERROR_BOX}>{lut.error}</div>}
     </>
   )
 }

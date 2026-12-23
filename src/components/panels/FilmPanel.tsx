@@ -16,8 +16,8 @@ export function FilmPanel({ editState, applyChange, applySliderChange, category,
 
   return (
     <>
-      <CategoryChips categories={FILM_CATEGORIES} active={category} onSelect={onCategoryChange} compact={compact} />
-      <div className={compact ? PILL_ROW : 'grid grid-cols-3 gap-2 mb-3'}>
+      <CategoryChips label="Film categories" categories={FILM_CATEGORIES} active={category} onSelect={onCategoryChange} compact={compact} />
+      <div role="group" aria-label="Film" className={compact ? PILL_ROW : 'grid grid-cols-3 gap-2 mb-3'}>
         <OptionButton
           active={!filmEmulation}
           compact={compact}

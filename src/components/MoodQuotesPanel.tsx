@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef, type RefObject } from 'react'
+import { announce } from '../utils/announce'
 import { detectImageMood, type MoodResult } from '../utils/moodDetector'
 import { MOOD_LABELS, ALL_MOODS, getQuotesByMood, type MoodCategory, type MoodQuote } from '../data/moodQuotes'
 import type { FaceKeypoint, EditState, TextOverlay } from '../types'
@@ -39,6 +40,7 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
       setMoodResult(result)
       setSelectedMood(null)
       setAnalyzing(false)
+      announce(`${MOOD_LABELS[result.primary].label} vibe found`)
     }, 100)
   }, [canvasRef, faceKeypoints])
 
@@ -106,7 +108,7 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
         <p className="text-[10px] text-zinc-500 mb-1.5">
           {moodResult ? 'Or pick a mood:' : 'Choose a mood:'}
         </p>
-        <div className="flex gap-1 flex-wrap">
+        <div role="group" aria-label="Mood" className="flex gap-1 flex-wrap">
           {ALL_MOODS.map((mood) => {
             const info = MOOD_LABELS[mood]
             const isActive = activeMood === mood
@@ -114,13 +116,14 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
               <button
                 key={mood}
                 onClick={() => setSelectedMood(mood)}
+                aria-pressed={isActive}
                 className={`px-2 py-1 text-[10px] rounded-md transition-colors flex items-center gap-0.5 ${
                   isActive
                     ? 'bg-purple-600 text-white'
                     : 'bg-zinc-800 text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <span>{info.emoji}</span>
+                <span aria-hidden>{info.emoji}</span>
                 <span>{info.label}</span>
               </button>
             )
@@ -132,11 +135,12 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
       {activeMood && (
         <div>
           <p className="text-[10px] text-zinc-500 mb-1.5">Quote style:</p>
-          <div className="flex gap-1 flex-wrap">
+          <div role="group" aria-label="Quote style" className="flex gap-1 flex-wrap">
             {QUOTE_STYLES.map((style) => (
               <button
                 key={style.id}
                 onClick={() => setSelectedStyle(style.id)}
+                aria-pressed={selectedStyle === style.id}
                 className={`px-2 py-1 text-[10px] rounded-md transition-colors ${
                   selectedStyle === style.id
                     ? 'bg-indigo-600 text-white'
@@ -161,7 +165,7 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
               onClick={shuffleQuote}
               className="text-[10px] text-purple-400 hover:text-purple-300 transition-colors"
             >
-              🎲 Random
+              <span aria-hidden>🎲</span> Random
             </button>
           </div>
           <div className="space-y-1.5 max-h-52 overflow-y-auto">

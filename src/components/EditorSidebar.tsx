@@ -60,7 +60,8 @@ export function EditorSidebar(props: EditorSidebarProps) {
   const edit = { editState, applyChange, applySliderChange, applyNestedSliderChange }
 
   return (
-    <aside className="w-80 flex-shrink lg:min-h-0 flex flex-col gap-6 overflow-y-auto">
+    <aside aria-label="Editing tools" className="touch-targets w-80 flex-shrink lg:min-h-0 flex flex-col gap-6 overflow-y-auto">
+      <h2 className="sr-only">Editing tools</h2>
       <div>
         <AIToolsPanel {...features.aiTools} />
       </div>

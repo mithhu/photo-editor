@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, useCallback, useEffect, type RefObject, type ChangeEvent } from 'react'
+import { tabListProps, tabProps } from '../utils/tabs'
 import { removeBackground } from '../utils/backgroundRemoval'
 import {
   SOLID_COLORS, GRADIENT_PRESETS, SCENE_PRESETS,
@@ -280,7 +281,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                 <span className="text-zinc-400">{bgProgress.key}</span>
                 <span className="text-zinc-300">{bgProgress.percent}%</span>
               </div>
-              <div className="h-1.5 bg-zinc-700 rounded-full overflow-hidden">
+              <div role="progressbar" aria-label={bgProgress.key} aria-valuenow={bgProgress.percent} aria-valuemin={0} aria-valuemax={100} className="h-1.5 bg-zinc-700 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-purple-500 rounded-full transition-all duration-300"
                   style={{ width: `${bgProgress.percent}%` }}
@@ -290,7 +291,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           )}
 
           {bgError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
+            <div role="alert" className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
               {bgError}
             </div>
           )}
@@ -303,7 +304,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           <h3 className="text-sm font-semibold text-zinc-300 mb-2">Replace Background</h3>
           <p className="text-[10px] text-zinc-500 mb-3">Choose a new background for your image.</p>
 
-          <div className="flex gap-1 mb-3">
+          <div {...tabListProps('Kind of background')} className="flex gap-1 mb-3">
             {([
               { id: 'solid' as const, label: 'Solid' },
               { id: 'gradient' as const, label: 'Gradient' },
@@ -312,6 +313,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             ]).map((tab) => (
               <button
                 key={tab.id}
+                {...tabProps(bgReplaceTab === tab.id)}
                 onClick={() => setBgReplaceTab(tab.id)}
                 className={`flex-1 py-1.5 text-xs rounded-lg font-medium transition-colors ${
                   bgReplaceTab === tab.id ? 'bg-purple-600 text-white' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
@@ -335,6 +337,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                     onClick={() => applyBgReplace('solid', c.color)}
                     disabled={bgReplaceLoading}
                     title={c.name}
+                    aria-label={c.name}
                     className="w-full aspect-square rounded-lg border-2 border-zinc-700 hover:border-purple-500 transition-colors disabled:opacity-50"
                     style={{ backgroundColor: c.color }}
                   />
@@ -343,6 +346,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               <div className="flex gap-2 items-center">
                 <input
                   type="color"
+                  aria-label="Custom background color"
                   value={customColor}
                   onChange={(e) => setCustomColor(e.target.value)}
                   className="w-8 h-8 rounded cursor-pointer bg-transparent border-0"
@@ -416,6 +420,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                 </div>
                 <input
                   type="range"
+                  aria-label="Blur amount"
+                  aria-valuetext={`${blurAmount}px`}
                   min={5}
                   max={50}
                   step={1}
@@ -453,13 +459,13 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           </button>
 
           {detectedCount !== null && (
-            <p className="text-xs text-emerald-400">
+            <p role="status" className="text-xs text-emerald-400">
               {detectedCount} subject{detectedCount !== 1 ? 's' : ''} detected — crop applied
             </p>
           )}
 
           {smartCropError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
+            <div role="alert" className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
               {smartCropError}
             </div>
           )}
@@ -473,13 +479,13 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           </button>
 
           {portraitFaceCount !== null && (
-            <p className="text-xs text-emerald-400">
+            <p role="status" className="text-xs text-emerald-400">
               {portraitFaceCount} face{portraitFaceCount !== 1 ? 's' : ''} detected — crop applied
             </p>
           )}
 
           {portraitCropError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
+            <div role="alert" className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
               {portraitCropError}
             </div>
           )}
@@ -501,6 +507,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             </div>
             <input
               type="range"
+              aria-label="Style strength"
+              aria-valuetext={`${Math.round(styleStrength * 100)}%`}
               min={0.1}
               max={1}
               step={0.05}
@@ -521,7 +529,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               >
                 <img
                   src={styleImages[preset.id]}
-                  alt={preset.name}
+                  alt=""
                   className="w-full h-12 object-cover"
                 />
                 <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1.5 py-1 text-[10px] text-zinc-200 font-medium">
@@ -538,6 +546,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               accept="image/*"
               onChange={handleCustomStyleUpload}
               className="hidden"
+              aria-label="Choose a picture to take the style from"
             />
             <button
               onClick={() => styleFileRef.current?.click()}
@@ -549,14 +558,14 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           </div>
 
           {styleStatus && (
-            <div className="flex items-center gap-2 bg-indigo-500/10 rounded-lg p-2 border border-indigo-500/20">
+            <div role="status" className="flex items-center gap-2 bg-indigo-500/10 rounded-lg p-2 border border-indigo-500/20">
               <div className="w-3 h-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin shrink-0" />
               <span className="text-xs text-indigo-400">{styleStatus}</span>
             </div>
           )}
 
           {styleError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
+            <div role="alert" className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
               {styleError}
             </div>
           )}
@@ -577,13 +586,13 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           {upscaleLoading ? 'Upscaling...' : 'Upscale 2x'}
         </button>
         {upscaleStatus && (
-          <div className="mt-2 flex items-center gap-2 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
+          <div role="status" className="mt-2 flex items-center gap-2 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
             {upscaleLoading && <div className="w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0" />}
             <span className="text-xs text-blue-400">{upscaleStatus}</span>
           </div>
         )}
         {upscaleError && (
-          <div className="mt-2 text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">{upscaleError}</div>
+          <div role="alert" className="mt-2 text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">{upscaleError}</div>
         )}
       </div>
 
@@ -600,6 +609,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           </div>
           <input
             type="range"
+            aria-label="Denoise strength"
+            aria-valuetext={`${Math.round(denoiseStrength * 100)}%`}
             min={0.1}
             max={1}
             step={0.05}
@@ -617,7 +628,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           {denoiseLoading ? 'Processing...' : 'Reduce Noise'}
         </button>
         {denoiseError && (
-          <div className="mt-2 text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">{denoiseError}</div>
+          <div role="alert" className="mt-2 text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">{denoiseError}</div>
         )}
       </div>
 

@@ -15,10 +15,12 @@ export function TonePanel({ editState, applyChange, applySliderChange, exposure,
       <Slider key={key} {...slider} value={editState[key]} onChange={(v: number) => applySliderChange(key, v)} />
     ))
 
+  const Heading = compact ? 'h3' : 'h4'
+
   return (
     <>
       <div className={compact ? 'pb-2 border-b border-zinc-800/50' : 'mb-4 pb-3 border-b border-zinc-700/50'}>
-        <h4 className={`text-[10px] font-medium text-zinc-500 uppercase tracking-wide ${compact ? 'mb-1.5' : 'mb-2'}`}>Suggestions</h4>
+        <Heading className={`text-[10px] font-medium text-zinc-500 uppercase tracking-wide ${compact ? 'mb-1.5' : 'mb-2'}`}>Suggestions</Heading>
         <SuggestionChips
           suggestions={exposure.suggestions}
           loading={exposure.loading}

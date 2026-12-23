@@ -50,19 +50,19 @@ export function LayerPanel({ textOverlays, shapeOverlays, layerVisibility, onReo
           const isVisible = layerVisibility?.[String(layer.id)] !== false
           const isExpanded = expandedId === layer.id
           return (
-            <div key={layer.id} className="rounded-lg overflow-hidden">
-              <div className="flex items-center gap-2 px-2 py-1.5 hover:bg-zinc-800/50 group">
-                <button onClick={() => setExpandedId(isExpanded ? null : layer.id)} className="text-xs text-zinc-600 hover:text-zinc-400">
+            <div key={layer.id} role="group" aria-label={`Layer: ${layer.label}`} className="rounded-lg overflow-hidden">
+              <div className="flex items-center gap-2 pointer-coarse:gap-0 px-2 pointer-coarse:px-0 py-1.5 hover:bg-zinc-800/50 group">
+                <button onClick={() => setExpandedId(isExpanded ? null : layer.id)} aria-label="Layer options" aria-expanded={isExpanded} className="pointer-coarse:px-2 text-xs text-zinc-600 hover:text-zinc-400">
                   {isExpanded ? '▾' : '▸'}
                 </button>
-                <span className="text-xs text-zinc-500 w-5 text-center">{layer.icon}</span>
+                <span className="text-xs text-zinc-500 w-5 text-center" aria-hidden>{layer.icon}</span>
                 <span className="flex-1 text-xs text-zinc-300 truncate">{layer.label}</span>
-                <button onClick={() => onToggleVisibility(layer.id)} className={`text-xs ${isVisible ? 'text-zinc-400' : 'text-zinc-600'} hover:text-indigo-400`} title={isVisible ? 'Hide' : 'Show'}>
+                <button onClick={() => onToggleVisibility(layer.id)} aria-label={isVisible ? 'Hide' : 'Show'} className={`pointer-coarse:px-2 text-xs ${isVisible ? 'text-zinc-400' : 'text-zinc-600'} hover:text-indigo-400`} title={isVisible ? 'Hide' : 'Show'}>
                   {isVisible ? '👁' : '👁‍🗨'}
                 </button>
-                <button onClick={() => onReorder(layer.layerType, layer.originalIndex, layer.originalIndex - 1)} className="text-xs text-zinc-500 hover:text-zinc-300" title="Move up">↑</button>
-                <button onClick={() => onReorder(layer.layerType, layer.originalIndex, layer.originalIndex + 1)} className="text-xs text-zinc-500 hover:text-zinc-300" title="Move down">↓</button>
-                <button onClick={() => onDelete(layer.layerType, layer.originalIndex)} className="text-xs text-red-400 hover:text-red-300">×</button>
+                <button onClick={() => onReorder(layer.layerType, layer.originalIndex, layer.originalIndex - 1)} aria-label="Move up" className="text-xs text-zinc-500 hover:text-zinc-300 pointer-coarse:px-2" title="Move up">↑</button>
+                <button onClick={() => onReorder(layer.layerType, layer.originalIndex, layer.originalIndex + 1)} aria-label="Move down" className="text-xs text-zinc-500 hover:text-zinc-300 pointer-coarse:px-2" title="Move down">↓</button>
+                <button onClick={() => onDelete(layer.layerType, layer.originalIndex)} aria-label="Delete" className="pointer-coarse:px-2 text-xs text-red-400 hover:text-red-300">×</button>
               </div>
               {isExpanded && (
                 <div className="px-3 py-2 bg-zinc-800/40 space-y-2 border-t border-zinc-800/50">
@@ -70,6 +70,8 @@ export function LayerPanel({ textOverlays, shapeOverlays, layerVisibility, onReo
                     <span className="text-[10px] text-zinc-500 w-12 shrink-0">Opacity</span>
                     <input
                       type="range"
+                      aria-label="Opacity"
+                      aria-valuetext={`${Math.round((layer.opacity ?? 1) * 100)}%`}
                       min="0"
                       max="100"
                       value={Math.round((layer.opacity ?? 1) * 100)}

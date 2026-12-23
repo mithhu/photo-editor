@@ -41,6 +41,7 @@ export function ColorWheelPanel({ colorGrade, onChange }: ColorWheelPanelProps) 
                   <button
                     type="button"
                     onClick={() => onChange(id, { r: 0, g: 0, b: 0 })}
+                    aria-label={`Reset ${label}`}
                     className="text-xs text-zinc-500 hover:text-indigo-400"
                   >
                     ↺
@@ -50,6 +51,7 @@ export function ColorWheelPanel({ colorGrade, onChange }: ColorWheelPanelProps) 
               <div className="space-y-2">
                 <Slider
                   label="R"
+                  name={`${label} red`}
                   value={val.r}
                   onChange={(v) => onChange(id, { ...val, r: v })}
                   min={-1}
@@ -59,6 +61,7 @@ export function ColorWheelPanel({ colorGrade, onChange }: ColorWheelPanelProps) 
                 />
                 <Slider
                   label="G"
+                  name={`${label} green`}
                   value={val.g}
                   onChange={(v) => onChange(id, { ...val, g: v })}
                   min={-1}
@@ -68,6 +71,7 @@ export function ColorWheelPanel({ colorGrade, onChange }: ColorWheelPanelProps) 
                 />
                 <Slider
                   label="B"
+                  name={`${label} blue`}
                   value={val.b}
                   onChange={(v) => onChange(id, { ...val, b: v })}
                   min={-1}

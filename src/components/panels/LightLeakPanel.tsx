@@ -10,7 +10,7 @@ export function LightLeakPanel({ editState, applyChange, applyNestedSliderChange
 
   return (
     <PanelSection title="Light Leaks" compact={compact}>
-      <div className={compact ? PILL_ROW : 'flex flex-wrap gap-2 mb-3'}>
+      <div role="group" aria-label="Light leak" className={compact ? PILL_ROW : 'flex flex-wrap gap-2 mb-3'}>
         {LIGHT_LEAK_PRESETS.map((ll) => (
           <OptionButton
             key={ll.id}
