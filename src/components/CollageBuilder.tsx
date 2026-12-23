@@ -325,19 +325,19 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
       if (images[index]) {
         return (
           <div className="relative w-full h-full group/cell">
-            <img
-              src={images[index]}
-              alt=""
-              className="w-full h-full object-cover"
-              style={{ borderRadius: `${radius}px` }}
-            />
+            <button onClick={() => handleCellClick(index)} aria-label={`Replace photo ${index + 1}`} className="block w-full h-full cursor-pointer">
+              <img
+                src={images[index]}
+                alt=""
+                className="w-full h-full object-cover"
+                style={{ borderRadius: `${radius}px` }}
+              />
+            </button>
             <button
-              onClick={(e) => {
-                e.stopPropagation()
-                removeImage(index)
-              }}
-              className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white text-xs flex items-center justify-center opacity-0 group-hover/cell:opacity-100 transition-opacity hover:bg-red-500/90"
+              onClick={() => removeImage(index)}
+              className="absolute top-1 right-1 dot w-6 h-6 pointer-coarse:w-8 pointer-coarse:h-8 rounded-full bg-black/70 text-white text-xs flex items-center justify-center opacity-0 group-hover/cell:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity hover:bg-red-500/90"
               title="Remove image"
+              aria-label={`Remove photo ${index + 1}`}
             >
               ×
             </button>
@@ -345,15 +345,17 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
         )
       }
       return (
-        <div
-          className="w-full h-full border-2 border-dashed border-zinc-600 flex items-center justify-center text-zinc-500 text-2xl hover:border-indigo-500 hover:text-indigo-400 transition-colors"
+        <button
+          onClick={() => handleCellClick(index)}
+          aria-label={`Add photo ${index + 1}`}
+          className="w-full h-full cursor-pointer border-2 border-dashed border-zinc-600 flex items-center justify-center text-zinc-500 text-2xl hover:border-indigo-500 hover:text-indigo-400 transition-colors"
           style={{ borderRadius: `${radius}px` }}
         >
           +
-        </div>
+        </button>
       )
     },
-    [images, radius, removeImage],
+    [images, radius, removeImage, handleCellClick],
   )
 
   const renderPreviewCells = (): ReactNode => {
@@ -375,14 +377,13 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
           return (
             <div
               key={i}
-              className="absolute cursor-pointer overflow-hidden"
+              className="absolute overflow-hidden"
               style={{
                 left: `calc(${cell.x * 100}% + ${leftPx}px)`,
                 top: `calc(${cell.y * 100}% + ${topPx}px)`,
                 width: `calc(${cell.w * 100}% - ${leftPx + rightPx}px)`,
                 height: `calc(${cell.h * 100}% - ${topPx + bottomPx}px)`,
               }}
-              onClick={() => handleCellClick(i)}
             >
               {renderCell(i)}
             </div>
@@ -417,7 +418,7 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
   const aspectRatio = outputSize.w / outputSize.h
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
+    <div className="h-dvh flex flex-col overflow-hidden safe-area-top safe-area-x touch-targets">
       {/* Header */}
       <header className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
         <div className="flex items-center gap-3">
@@ -425,7 +426,7 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
             onClick={onBack}
             className="flex items-center gap-1 text-zinc-400 hover:text-indigo-400 transition-colors text-sm"
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
             </svg>
             Back
@@ -435,7 +436,7 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
         <button
           onClick={createCollage}
           disabled={!canCreate || creating}
-          className="px-5 py-2 bg-indigo-500 hover:bg-indigo-400 disabled:bg-zinc-700 disabled:text-zinc-500 text-zinc-900 font-semibold rounded-lg text-sm transition-colors"
+          className="px-5 py-2 bg-indigo-500 hover:bg-indigo-600 disabled:bg-zinc-700 disabled:text-zinc-500 text-white font-semibold rounded-lg text-sm transition-colors"
         >
           {creating ? 'Creating…' : 'Create Collage'}
         </button>
@@ -444,26 +445,27 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
       {/* Main content */}
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden">
         {/* Preview area */}
-        <div className="flex-1 flex items-center justify-center p-6 min-h-0">
+        <main className="flex-none lg:flex-1 flex items-center justify-center p-6 lg:min-h-0 [--room:60dvh] lg:[--room:calc(100dvh-8rem)]">
           <div
-            className="w-full max-h-full rounded-lg overflow-hidden shadow-2xl"
+            className="w-full rounded-lg overflow-hidden shadow-2xl"
             style={{
               aspectRatio,
-              maxWidth: aspectRatio >= 1 ? '680px' : `${Math.round(480 * aspectRatio)}px`,
+              // Narrow enough that the whole shape fits the height, too
+              maxWidth: `min(${aspectRatio >= 1 ? 680 : Math.round(480 * aspectRatio)}px, calc(var(--room) * ${aspectRatio}))`,
             }}
           >
             {renderPreviewCells()}
           </div>
-        </div>
+        </main>
 
         {/* Sidebar */}
-        <aside className="w-full lg:w-72 border-t lg:border-t-0 lg:border-l border-zinc-800 p-4 overflow-y-auto shrink-0 space-y-6">
+        <aside className="w-full lg:w-72 border-t lg:border-t-0 lg:border-l border-zinc-800 p-4 lg:overflow-y-auto shrink-0 space-y-6">
           {/* Layout selector */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
+            <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
               Layout
-            </h3>
-            <div className="grid grid-cols-4 gap-2 max-h-52 overflow-y-auto pr-1">
+            </h2>
+            <div role="group" aria-label="Layout" className="grid grid-cols-4 gap-2 max-h-52 overflow-y-auto p-1 -m-1">
               {COLLAGE_LAYOUTS.map((l) => (
                 <button
                   key={l.id}
@@ -473,6 +475,7 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
                   }}
                   className="cursor-pointer"
                   title={l.name}
+                  aria-pressed={layout.id === l.id}
                 >
                   {renderLayoutThumbnail(l)}
                   <span className="text-[10px] text-zinc-500 mt-0.5 block text-center truncate">
@@ -485,14 +488,15 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
 
           {/* Output size */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
+            <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
               Output Size
-            </h3>
-            <div className="grid grid-cols-2 gap-1.5">
+            </h2>
+            <div role="group" aria-label="Output size" className="grid grid-cols-2 gap-1.5">
               {OUTPUT_SIZES.map((s) => (
                 <button
                   key={s.id}
                   onClick={() => setOutputSize(s)}
+                  aria-pressed={outputSize.id === s.id}
                   className={`px-2 py-1.5 rounded text-xs transition-colors ${
                     outputSize.id === s.id
                       ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
@@ -508,11 +512,13 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
           {/* Gap */}
           <div>
             <div className="flex items-center justify-between mb-1">
-              <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Gap</h3>
+              <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Gap</h2>
               <span className="text-xs text-zinc-500">{gap}px</span>
             </div>
             <input
               type="range"
+              aria-label="Gap"
+              aria-valuetext={`${gap}px`}
               min={0}
               max={20}
               value={gap}
@@ -524,13 +530,15 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
           {/* Border Radius */}
           <div>
             <div className="flex items-center justify-between mb-1">
-              <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+              <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
                 Radius
-              </h3>
+              </h2>
               <span className="text-xs text-zinc-500">{radius}px</span>
             </div>
             <input
               type="range"
+              aria-label="Corner radius"
+              aria-valuetext={`${radius}px`}
               min={0}
               max={20}
               value={radius}
@@ -541,12 +549,13 @@ export function CollageBuilder({ onComplete, onBack }: CollageBuilderProps): Rea
 
           {/* Background color */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
+            <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
               Background
-            </h3>
+            </h2>
             <div className="flex items-center gap-2">
               <input
                 type="color"
+                aria-label="Background color"
                 value={bgColor}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setBgColor(e.target.value)}
                 className="w-8 h-8 rounded cursor-pointer border border-zinc-700"
