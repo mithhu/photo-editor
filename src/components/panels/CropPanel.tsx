@@ -1,5 +1,5 @@
 import type { ChangeEvent, ReactNode } from 'react'
-import { CROP_RATIOS } from '../../utils/cropUtils'
+import { CROP_RATIOS, setCropSide } from '../../utils/cropUtils'
 import { CROP_RATIO_LABELS } from './config'
 import { OptionButton } from './OptionButton'
 import { actionClass, ERROR_BOX } from './panelUtils'
@@ -55,10 +55,7 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
                 value={Math.round((customCrop ?? FULL_CROP)[k] * 100)}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => {
                   const v = Number(e.target.value) / 100
-                  applyNestedSliderChange((s) => ({
-                    ...s,
-                    customCrop: { ...(s.customCrop ?? FULL_CROP), [k]: Math.max(0, Math.min(1, v)) },
-                  }))
+                  applyNestedSliderChange((s) => ({ ...s, customCrop: setCropSide(s.customCrop ?? FULL_CROP, k, v) }))
                 }}
                 className="w-full bg-zinc-800 px-2 py-1 rounded text-sm text-zinc-200"
               />

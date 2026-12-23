@@ -37,3 +37,20 @@ export function getCropRegion(w: number, h: number, ratio: string): CropRegion {
 }
 
 export const CROP_RATIOS: string[] = ['original', '1:1', '4:5', '16:9', '9:16', '3:4', '2:3', 'custom']
+
+
+export interface CropBox { x: number; y: number; w: number; h: number }
+
+const MIN_CROP = 0.01
+
+/** Change one number of a crop (fractions of the photo), keeping it inside the photo. */
+export function setCropSide(crop: CropBox, side: keyof CropBox, value: number): CropBox {
+  if (side === 'x' || side === 'y') {
+    const length = side === 'x' ? 'w' : 'h'
+    const start = Math.max(0, Math.min(1 - MIN_CROP, value))
+    return { ...crop, [side]: start, [length]: Math.min(crop[length], 1 - start) }
+  }
+  const start = side === 'w' ? 'x' : 'y'
+  const length = Math.max(MIN_CROP, Math.min(1, value))
+  return { ...crop, [side]: length, [start]: Math.min(crop[start], 1 - length) }
+}

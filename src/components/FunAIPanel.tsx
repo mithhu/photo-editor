@@ -153,6 +153,7 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
                 min={0}
                 max={100}
                 step={1}
+                defaultValue={70}
                 onChange={handleEmotionIntensity}
                 unit="%"
               />
@@ -248,6 +249,7 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
             min={0}
             max={100}
             step={1}
+            defaultValue={70}
             onChange={handleAgeIntensity}
             unit="%"
           />

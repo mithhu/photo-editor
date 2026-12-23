@@ -24,7 +24,7 @@ export function WandPanel({ editState, selectionMask, applyChange, applySliderCh
   return (
     <div className={`bg-zinc-800/60 rounded-lg border border-zinc-700/50 ${compact ? 'p-2 space-y-2 mb-2' : 'mb-4 p-3 space-y-3'}`}>
       <p className="text-xs text-zinc-400">{hint}</p>
-      <Slider label="Tolerance" value={wandTolerance ?? 32} onChange={(v: number) => applySliderChange('wandTolerance', v)} min={1} max={100} step={1} />
+      <Slider label="Tolerance" value={wandTolerance ?? 32} onChange={(v: number) => applySliderChange('wandTolerance', v)} min={1} max={100} step={1} defaultValue={32} />
       {selection && (
         <div className="space-y-2">
           <div className={`grid ${compact ? 'grid-cols-3 gap-1' : 'grid-cols-2 gap-1.5'}`}>

@@ -41,6 +41,7 @@ export function DuotoneQuickPanel({ editState, applyChange, applyNestedSliderCha
             min={0}
             max={100}
             step={1}
+            defaultValue={70}
             unit="%"
           />
         </div>

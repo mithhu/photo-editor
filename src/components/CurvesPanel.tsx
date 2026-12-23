@@ -93,6 +93,7 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     () => curves?.[activeChannel] ?? DEFAULT_POINTS,
     [curves, activeChannel],
   )
+  const isChanged = points.length !== 2 || points[0].join() !== '0,0' || points[1].join() !== '1,1'
   const channelColor: string = CHANNELS.find((c) => c.id === activeChannel)?.color ?? '#ffffff'
 
   const redraw = useCallback((): void => {
@@ -107,7 +108,7 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     redraw()
   }, [redraw])
 
-  const getCanvasPos = useCallback((e: React.MouseEvent<HTMLCanvasElement> | MouseEvent): { x: number; y: number } | null => {
+  const getCanvasPos = useCallback((e: React.MouseEvent<HTMLCanvasElement>): { x: number; y: number } | null => {
     const canvas = canvasRef.current
     if (!canvas) return null
     const rect = canvas.getBoundingClientRect()
@@ -134,9 +135,11 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     [points],
   )
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>): void => {
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>): void => {
+      if (!e.isPrimary || e.button !== 0) return
       e.preventDefault()
+      e.currentTarget.setPointerCapture(e.pointerId)
       const pos = getCanvasPos(e)
       if (!pos) return
       const idx = findPointIndex(pos)
@@ -154,33 +157,26 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     [getCanvasPos, findPointIndex, points, onChange, activeChannel],
   )
 
-  const handleMouseMove = useCallback(
-    (e: MouseEvent): void => {
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>): void => {
       if (draggingIdx < 0) return
       const pos = getCanvasPos(e)
       if (!pos) return
       const sorted = [...points].sort((a, b) => a[0] - b[0])
-      const nx = Math.max(0, Math.min(1, pos.x / CANVAS_SIZE))
+      // Stay between the neighbours, or the drag would jump to another point
+      const left = sorted[draggingIdx - 1]?.[0] ?? 0
+      const right = sorted[draggingIdx + 1]?.[0] ?? 1
+      const nx = Math.max(left, Math.min(right, pos.x / CANVAS_SIZE))
       const ny = Math.max(0, Math.min(1, 1 - pos.y / CANVAS_SIZE))
       const updated: [number, number][] = sorted.map((p, i) => (i === draggingIdx ? [nx, ny] : p)) as [number, number][]
-      onChange(activeChannel, updated.sort((a, b) => a[0] - b[0]))
+      onChange(activeChannel, updated)
     },
     [draggingIdx, getCanvasPos, points, onChange, activeChannel],
   )
 
-  const handleMouseUp = useCallback((): void => {
+  const handlePointerUp = useCallback((): void => {
     setDraggingIdx(-1)
   }, [])
-
-  useEffect(() => {
-    if (draggingIdx < 0) return
-    window.addEventListener('mousemove', handleMouseMove)
-    window.addEventListener('mouseup', handleMouseUp)
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-    }
-  }, [draggingIdx, handleMouseMove, handleMouseUp])
 
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>): void => {
@@ -222,12 +218,15 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
         ref={canvasRef}
         width={CANVAS_SIZE}
         height={CANVAS_SIZE}
-        className="w-full rounded-lg cursor-crosshair"
+        className="w-full rounded-lg cursor-crosshair touch-none"
         style={{ aspectRatio: '1 / 1' }}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
         onDoubleClick={handleDoubleClick}
       />
-      {points.length > 2 && (
+      {isChanged && (
         <button
           onClick={() => onChange(activeChannel, [[0, 0], [1, 1]])}
           className="mt-3 w-full py-1.5 text-xs bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded-lg transition-colors"
