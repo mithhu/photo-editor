@@ -237,7 +237,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     return { x: s.x / g.source.w, y: s.y / g.source.h }
   }, [])
 
-  const removal = useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, historyIndex, onApplyChange })
+  const removal = useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, zoom, historyIndex, onApplyChange })
   const { drawPainted, removeSelection } = removal
 
   const drawCanvas = useCallback(() => {
@@ -641,7 +641,8 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       throttledDraw()
       return true
     }
-    const hit = hitTestOverlay(pt)
+    // While cropping, text and stickers are hidden, so they must not catch a drag
+    const hit = cropping ? null : hitTestOverlay(pt)
     if (!hit) return false
     draggingRef.current = { ...hit, moved: false, start: at, isTouch, initSize: 0 }
     return true
