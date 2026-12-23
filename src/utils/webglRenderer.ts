@@ -559,9 +559,9 @@ void main() {
     float masterR = texture2D(u_curvesLUT, vec2(c.r, 0.875)).r;
     float masterG = texture2D(u_curvesLUT, vec2(c.g, 0.875)).r;
     float masterB = texture2D(u_curvesLUT, vec2(c.b, 0.875)).r;
-    c.r = texture2D(u_curvesLUT, vec2(masterR, 0.625)).r;
+    c.r = texture2D(u_curvesLUT, vec2(masterR, 0.125)).r;
     c.g = texture2D(u_curvesLUT, vec2(masterG, 0.375)).g;
-    c.b = texture2D(u_curvesLUT, vec2(masterB, 0.125)).b;
+    c.b = texture2D(u_curvesLUT, vec2(masterB, 0.625)).b;
   }
 
   // Color grading
@@ -1163,8 +1163,9 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     ))
     gl.uniform1i(u['u_hasCurves'], hasCurves ? 1 : 0)
     if (hasCurves) {
-      uploadCurvesLUT(gl, curves!)
+      // Uploading binds the curve texture, which must not take the photo's place on unit 0
       gl.activeTexture(gl.TEXTURE1)
+      uploadCurvesLUT(gl, curves!)
       gl.bindTexture(gl.TEXTURE_2D, _curvesTexture)
       gl.uniform1i(u['u_curvesLUT'], 1)
       gl.activeTexture(gl.TEXTURE0)
