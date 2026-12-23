@@ -92,8 +92,9 @@ function getSteps(): TourStep[] {
 }
 
 function findElement(target: string): Element | null {
-  // The desktop and phone layouts are both in the page; one of them is hidden
-  return [...document.querySelectorAll(`[data-tour="${target}"]`)].find((el) => el.getClientRects().length > 0) ?? null
+  // The desktop and phone layouts are both in the page; one of them is hidden. The heading of a
+  // closed section stands in for the panels inside it, which come after it when it is open.
+  return [...document.querySelectorAll(`[data-tour~="${target}"]`)].filter((el) => el.getClientRects().length > 0).pop() ?? null
 }
 
 function getScrollableParent(el: Element): Element | null {
@@ -155,7 +156,9 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
 
     const el = findElement(s[idx].target)
     if (!el) {
-      if (idx + 1 < s.length) locateAndShow(idx + 1, 0)
+      // The tools may still be downloading
+      if (retries < 10) timerRef.current = setTimeout(() => locateAndShow(idx, retries + 1), 300)
+      else if (idx + 1 < s.length) locateAndShow(idx + 1, 0)
       else done()
       return
     }

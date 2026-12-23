@@ -21,6 +21,7 @@ import { ImageUpload } from './components/ImageUpload'
 import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { focusSectionLinks } from './components/sectionLinks'
 import { SaveStatus } from './components/SaveStatus'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
 import type { EditState, TextOverlay, FaceKeypoint, SelectionCommand } from './types'
@@ -446,6 +447,13 @@ export default function App() {
           </button>
         </div>
       )}
+      <button
+        type="button"
+        onClick={focusSectionLinks}
+        className="sr-only lg:focus:not-sr-only lg:focus:absolute lg:focus:z-[60] lg:focus:top-2 lg:focus:left-2 max-lg:hidden px-3 py-1.5 text-xs font-medium bg-indigo-500 text-white rounded-lg"
+      >
+        Skip to editing tools
+      </button>
       <EditorHeader
         onUndo={undo}
         onRedo={redo}
