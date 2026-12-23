@@ -18,7 +18,7 @@ interface ObjectRemovalOptions {
   redrawRef: React.RefObject<(() => void) | null>
   imageSrc: string
   editState: EditState
-  /** The zoom right now: `editState` is only renewed when the photo has to be redrawn */
+  /** How much larger than its layout size the photo is shown right now: `editState` is only renewed when the photo has to be redrawn */
   zoom: number
   historyIndex: number
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null

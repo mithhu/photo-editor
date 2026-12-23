@@ -3,7 +3,7 @@ import type { ShapeOverlay } from '../../types'
 import type { PanelProps } from './types'
 
 /** Size, colour and delete controls for each shape or sticker on the photo */
-export function ShapeList({ editState, applyChange, applyNestedSliderChange }: PanelProps) {
+export function ShapeList({ editState, applyChange, applyNestedSliderChange, compact }: PanelProps) {
   const shapes = editState.shapeOverlays || []
   if (shapes.length === 0) return null
 
@@ -13,7 +13,7 @@ export function ShapeList({ editState, applyChange, applyNestedSliderChange }: P
     applyChange((s) => ({ ...s, shapeOverlays: s.shapeOverlays.filter((_, j) => j !== index) }))
 
   return (
-    <div className="space-y-3 max-h-64 overflow-y-auto mt-4">
+    <div className={compact ? 'space-y-3' : 'space-y-3 max-h-64 overflow-y-auto mt-4'}>
       {shapes.map((shape, i) => (
         <div key={shape.id ?? i} role="group" aria-label={`${shape.type === 'sticker' ? `${shape.emoji || ''} sticker` : shape.type?.replace('-', ' ')} ${i + 1}`} className="bg-zinc-800/50 rounded-lg p-2 space-y-2">
           <div className="flex items-center justify-between">

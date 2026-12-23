@@ -202,6 +202,22 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
 
   const sortedPoints = [...points].sort((a, b) => a[0] - b[0])
 
+  const pointsRef = useRef<HTMLDivElement>(null)
+  /** Point to move focus to once it is on screen */
+  const focusPointRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (focusPointRef.current === null) return
+    pointsRef.current?.querySelectorAll('button')[focusPointRef.current]?.focus()
+    focusPointRef.current = null
+  }, [points])
+
+  const addPoint = (): void => {
+    const next = addPointInWidestGap(sortedPoints)
+    if (next.length === sortedPoints.length) return
+    focusPointRef.current = next.findIndex((p, i) => p.join() !== sortedPoints[i]?.join())
+    onChange(activeChannel, next)
+  }
+
   const handlePointKey = (e: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
     const step = e.shiftKey ? 0.1 : 0.01
     const moves: Record<string, [number, number]> = {
@@ -216,6 +232,8 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && !isEnd) {
       e.preventDefault()
       e.stopPropagation()
+      // The button goes away with its point, and focus with it
+      focusPointRef.current = index - 1
       onChange(activeChannel, sortedPoints.filter((_, i) => i !== index))
       announce('Point removed')
     }
@@ -242,7 +260,7 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
           </button>
         ))}
       </div>
-      <div className="relative">
+      <div ref={pointsRef} className="relative">
         <canvas
           ref={canvasRef}
           width={CANVAS_SIZE}
@@ -273,7 +291,7 @@ export function CurvesPanel({ curves, onChange }: CurvesPanelProps) {
       <p id={helpId} className="sr-only">Arrow keys move the point. Delete removes it.</p>
       <button
         type="button"
-        onClick={() => onChange(activeChannel, addPointInWidestGap(sortedPoints))}
+        onClick={addPoint}
         className="sr-only focus:not-sr-only focus:mt-3 focus:w-full focus:py-1.5 text-xs bg-zinc-700 text-zinc-300 rounded-lg"
       >
         Add point

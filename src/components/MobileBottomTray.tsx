@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, useCallback, lazy, Suspense, type ReactNode } from 'react'
+import { useState, useRef, useEffect, useCallback, Suspense, type ReactNode } from 'react'
+import { ErrorBoundary } from './ErrorBoundary'
 import { ImageInfoPanel } from './ImageInfoPanel'
 import { ChannelMixerQuickPanel } from './panels/ChannelMixerQuickPanel'
 import { CropPanel } from './panels/CropPanel'
@@ -15,6 +16,7 @@ import { ResizePanel } from './panels/ResizePanel'
 import { RotatePanel } from './panels/RotatePanel'
 import { SelectiveColorPanel } from './panels/SelectiveColorPanel'
 import { ShapeButtons } from './panels/ShapeButtons'
+import { ShapeList } from './panels/ShapeList'
 import { TextList } from './panels/TextList'
 import { TiltShiftPanel } from './panels/TiltShiftPanel'
 import { TonePanel } from './panels/TonePanel'
@@ -27,25 +29,26 @@ import { usePanelState } from './panels/usePanelState'
 import type { EditorPanelsProps } from './panels/types'
 import { useKeepPhotoInView } from '../hooks/useKeepPhotoInView'
 import { useKeyboardInset } from '../hooks/useKeyboardInset'
+import { lazyPart } from '../utils/lazyPart'
 
-const HSLPanel = lazy(() => import('./HSLPanel').then((m) => ({ default: m.HSLPanel })))
-const CurvesPanel = lazy(() => import('./CurvesPanel').then((m) => ({ default: m.CurvesPanel })))
-const ColorWheelPanel = lazy(() => import('./ColorWheelPanel').then((m) => ({ default: m.ColorWheelPanel })))
-const SplitTonePanel = lazy(() => import('./SplitTonePanel').then((m) => ({ default: m.SplitTonePanel })))
-const MaskPanel = lazy(() => import('./MaskPanel').then((m) => ({ default: m.MaskPanel })))
-const AIToolsPanel = lazy(() => import('./AIToolsPanel').then((m) => ({ default: m.AIToolsPanel })))
-const TemplatePanel = lazy(() => import('./TemplatePanel').then((m) => ({ default: m.TemplatePanel })))
-const StickerPanel = lazy(() => import('./StickerPanel').then((m) => ({ default: m.StickerPanel })))
-const LayerPanel = lazy(() => import('./LayerPanel').then((m) => ({ default: m.LayerPanel })))
-const BeautyPanel = lazy(() => import('./BeautyPanel').then((m) => ({ default: m.BeautyPanel })))
-const FunAIPanel = lazy(() => import('./FunAIPanel').then((m) => ({ default: m.FunAIPanel })))
-const EffectsPanel = lazy(() => import('./EffectsPanel').then((m) => ({ default: m.EffectsPanel })))
-const PhotoScorePanel = lazy(() => import('./PhotoScorePanel').then((m) => ({ default: m.PhotoScorePanel })))
-const FaceStickersPanel = lazy(() => import('./FaceStickersPanel').then((m) => ({ default: m.FaceStickersPanel })))
-const MoodQuotesPanel = lazy(() => import('./MoodQuotesPanel').then((m) => ({ default: m.MoodQuotesPanel })))
-const ColorSplashPanel = lazy(() => import('./ColorSplashPanel').then((m) => ({ default: m.ColorSplashPanel })))
-const MirrorEffectPanel = lazy(() => import('./MirrorEffectPanel').then((m) => ({ default: m.MirrorEffectPanel })))
-const DateStampPanel = lazy(() => import('./DateStampPanel').then((m) => ({ default: m.DateStampPanel })))
+const HSLPanel = lazyPart(() => import('./HSLPanel').then((m) => m.HSLPanel))
+const CurvesPanel = lazyPart(() => import('./CurvesPanel').then((m) => m.CurvesPanel))
+const ColorWheelPanel = lazyPart(() => import('./ColorWheelPanel').then((m) => m.ColorWheelPanel))
+const SplitTonePanel = lazyPart(() => import('./SplitTonePanel').then((m) => m.SplitTonePanel))
+const MaskPanel = lazyPart(() => import('./MaskPanel').then((m) => m.MaskPanel))
+const AIToolsPanel = lazyPart(() => import('./AIToolsPanel').then((m) => m.AIToolsPanel))
+const TemplatePanel = lazyPart(() => import('./TemplatePanel').then((m) => m.TemplatePanel))
+const StickerPanel = lazyPart(() => import('./StickerPanel').then((m) => m.StickerPanel))
+const LayerPanel = lazyPart(() => import('./LayerPanel').then((m) => m.LayerPanel))
+const BeautyPanel = lazyPart(() => import('./BeautyPanel').then((m) => m.BeautyPanel))
+const FunAIPanel = lazyPart(() => import('./FunAIPanel').then((m) => m.FunAIPanel))
+const EffectsPanel = lazyPart(() => import('./EffectsPanel').then((m) => m.EffectsPanel))
+const PhotoScorePanel = lazyPart(() => import('./PhotoScorePanel').then((m) => m.PhotoScorePanel))
+const FaceStickersPanel = lazyPart(() => import('./FaceStickersPanel').then((m) => m.FaceStickersPanel))
+const MoodQuotesPanel = lazyPart(() => import('./MoodQuotesPanel').then((m) => m.MoodQuotesPanel))
+const ColorSplashPanel = lazyPart(() => import('./ColorSplashPanel').then((m) => m.ColorSplashPanel))
+const MirrorEffectPanel = lazyPart(() => import('./MirrorEffectPanel').then((m) => m.MirrorEffectPanel))
+const DateStampPanel = lazyPart(() => import('./DateStampPanel').then((m) => m.DateStampPanel))
 
 export type MobileBottomTrayProps = EditorPanelsProps
 
@@ -226,6 +229,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
               <h3 className={`${GROUP_TITLE} mb-1.5 mt-2`}>Quick Shapes</h3>
               <ShapeButtons applyChange={applyChange} compact />
             </div>
+            <ShapeList {...edit} />
           </div>
         )
 
@@ -251,6 +255,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
               <LayerPanel {...features.layers} />
             </Suspense>
             <TextList {...edit} expandedId={state.expandedTextId} onExpandedChange={state.setExpandedTextId} />
+            <ShapeList {...edit} />
           </div>
         )
 
@@ -310,7 +315,9 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
             <button onClick={closeSheet} className="text-xs text-zinc-300 pointer-coarse:-mr-3 pointer-coarse:px-3">Done</button>
           </div>
           <div className="px-3 py-2">
-            <Suspense fallback={<PanelLoader />}>{renderPanel()}</Suspense>
+            <ErrorBoundary onClose={closeSheet}>
+              <Suspense fallback={<PanelLoader />}>{renderPanel()}</Suspense>
+            </ErrorBoundary>
           </div>
         </div>
       )}

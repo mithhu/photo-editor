@@ -1,10 +1,15 @@
 import { useState, useCallback, useEffect, useMemo, useRef, type ChangeEvent } from 'react'
-import { batchFileName, describeSkippedEdits, editsForBatch, encodeBatchImage, renderForBatch } from '../render/batch'
+import { INITIAL_EDIT_STATE } from '../constants'
+import {
+  batchFileName, describeSkippedEdits, editsForBatch, editsForPhoto, encodeBatchImage, measureForBatch, NO_CHOICES, renderForBatch, type BatchChoices,
+} from '../render/batch'
+import { hasEdits } from '../state/history'
 import { announce } from '../utils/announce'
 import type { Size } from '../render/layout'
 import type { EditState } from '../types'
 import { useIncomingPhotos } from '../hooks/useIncomingPhotos'
 import { openPhoto } from '../utils/openPhoto'
+import { BatchChoicesPanel } from './BatchChoicesPanel'
 
 interface BatchItem {
   id: number
@@ -74,6 +79,9 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
   const itemsRef = useRef<BatchItem[]>(items)
 
   const skippedEdits = useMemo(() => describeSkippedEdits(editState), [editState])
+  const edited = useMemo(() => hasEdits(editsForBatch(editState), INITIAL_EDIT_STATE), [editState])
+  const [choices, setChoices] = useState<BatchChoices>(NO_CHOICES)
+  const hasWork = edited || choices.enhance || choices.preset !== 'none' || choices.maxSide > 0 || choices.format !== 'auto'
   const waiting = items.filter((item) => item.status === 'ready' || item.status === 'failed')
   const finished = items.filter((item) => item.status === 'done')
 
@@ -121,6 +129,15 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
     setItems([])
   }, [items])
 
+  /** Finished photos were made with the old choices, so they are up for another go */
+  const changeChoices = (next: BatchChoices): void => {
+    for (const { resultUrl } of finished) if (resultUrl) URL.revokeObjectURL(resultUrl)
+    setItems((prev) => prev.map((item) => (item.status === 'done'
+      ? { ...item, status: 'ready', message: undefined, resultUrl: undefined, resultName: undefined }
+      : item)))
+    setChoices(next)
+  }
+
   const processAll = useCallback(async (): Promise<void> => {
     const edits = editsForBatch(editState)
     const taken = new Set(finished.map((item) => item.resultName!.toLowerCase()))
@@ -139,8 +156,9 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
       if (cancelRef.current) break
       let update: Partial<BatchItem>
       try {
-        const { canvas, note } = await renderForBatch(await loadPhoto(src), edits, viewport)
-        const blob = await encodeBatchImage(canvas)
+        const photo = await loadPhoto(src)
+        const { canvas, note } = await renderForBatch(photo, editsForPhoto(edits, choices, () => measureForBatch(photo)), viewport, choices.maxSide)
+        const blob = await encodeBatchImage(canvas, choices.format)
         // Browsers can hold on to a canvas's memory long after its last use.
         canvas.width = canvas.height = 0
         if (!mountedRef.current) return
@@ -161,7 +179,7 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
 
     setProcessing(false)
     announce(`${done} photo${done === 1 ? '' : 's'} edited${failed ? `, ${failed} failed` : ''}`)
-  }, [waiting, finished, editState, viewport])
+  }, [waiting, finished, editState, choices, viewport])
 
   const cancel = useCallback((): void => {
     cancelRef.current = true
@@ -209,7 +227,9 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
       <main className={`flex-1 overflow-y-auto p-4 ${dragging ? 'ring-2 ring-inset ring-indigo-500' : ''}`}>
         {items.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-center">
-            <p className="text-zinc-500 mb-4">Select images to apply current edits to all of them</p>
+            <p className="text-zinc-500 mb-4">{edited
+              ? 'Select images to apply current edits to all of them'
+              : 'Select images to enhance, filter, resize or convert them all at once'}</p>
             {skippedEdits && <p className="text-xs text-zinc-500 mb-4 text-center">{skippedEdits}</p>}
             <label className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-300 has-[:focus-visible]:outline-offset-2 relative flex items-center px-6 py-3 bg-indigo-500 hover:bg-indigo-600 text-white font-medium rounded-xl cursor-pointer transition-colors">
               Select Images
@@ -218,6 +238,7 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
           </div>
         ) : (
           <>
+            <BatchChoicesPanel choices={choices} onChange={changeChoices} hasEdits={edited} disabled={processing || downloading} />
             <div className="flex flex-wrap gap-2 mb-4">
               <label className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-300 has-[:focus-visible]:outline-offset-2 relative flex items-center px-4 py-2 text-sm bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg cursor-pointer transition-colors border border-zinc-700">
                 + Add More
@@ -225,12 +246,12 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
               </label>
               <button
                 onClick={processAll}
-                disabled={processing || waiting.length === 0}
+                disabled={processing || waiting.length === 0 || !hasWork}
                 className="px-4 py-2 text-sm bg-purple-500/20 hover:bg-purple-500/30 text-purple-400 border border-purple-500/30 rounded-lg transition-colors disabled:opacity-50"
               >
                 {processing
                   ? `Processing ${progress.current}/${progress.total}...`
-                  : 'Apply Edits to All'}
+                  : edited ? 'Apply Edits to All' : 'Apply to All'}
               </button>
               {processing ? (
                 <button
@@ -251,6 +272,7 @@ export function BatchProcessor({ editState, viewport, onBack }: BatchProcessorPr
             </div>
 
             {skippedEdits && <p className="text-xs text-zinc-500 mb-4">{skippedEdits}</p>}
+            {!hasWork && <p className="text-xs text-amber-400 mb-4">Choose at least one thing to do first.</p>}
 
             {processing && (
               <div className="mb-4">

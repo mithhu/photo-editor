@@ -16,8 +16,7 @@ export interface ExportSettings {
   watermark: WatermarkOptions | null
 }
 
-function drawWatermark(ctx: CanvasRenderingContext2D, { text, position, opacity }: WatermarkOptions): void {
-  const { width, height } = ctx.canvas
+function drawWatermark(ctx: CanvasRenderingContext2D, { w: width, h: height }: Size, { text, position, opacity }: WatermarkOptions): void {
   const fontSize = Math.max(14, width * 0.03)
   ctx.font = `${fontSize}px sans-serif`
   ctx.fillStyle = `rgba(255,255,255,${opacity})`
@@ -42,22 +41,32 @@ function drawWatermark(ctx: CanvasRenderingContext2D, { text, position, opacity 
   ctx.fillText(text, x, y)
 }
 
-export function buildExportCanvas(source: HTMLCanvasElement, settings: ExportSettings): HTMLCanvasElement {
+/**
+ * Draws the finished file at `scale`, which is 1 for the file itself and less for
+ * a preview of it. `source` may be a smaller copy of the photo; `photo` is its real size.
+ */
+export function drawExport(canvas: HTMLCanvasElement, source: HTMLCanvasElement, photo: Size, settings: ExportSettings, scale: number = 1): void {
   const { size, fitMode, mimeType, watermark } = settings
-  const canvas = document.createElement('canvas')
-  canvas.width = size.w
-  canvas.height = size.h
+  canvas.width = Math.max(1, Math.round(size.w * scale))
+  canvas.height = Math.max(1, Math.round(size.h * scale))
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('This device ran out of memory for an image this large. Try a smaller size.')
+  ctx.scale(canvas.width / size.w, canvas.height / size.h)
   if (mimeType === 'image/jpeg') {
     // JPEG has no transparency, and browsers would turn see-through areas black.
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, size.w, size.h)
   }
-  const p = computeExportPlacement({ w: source.width, h: source.height }, size, fitMode)
+  const p = computeExportPlacement(photo, size, fitMode)
+  const sx = source.width / photo.w, sy = source.height / photo.h
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(source, p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh)
-  if (watermark?.text) drawWatermark(ctx, watermark)
+  ctx.drawImage(source, p.sx * sx, p.sy * sy, p.sw * sx, p.sh * sy, p.dx, p.dy, p.dw, p.dh)
+  if (watermark?.text) drawWatermark(ctx, size, watermark)
+}
+
+export function buildExportCanvas(source: HTMLCanvasElement, settings: ExportSettings): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  drawExport(canvas, source, { w: source.width, h: source.height }, settings)
   return canvas
 }
 

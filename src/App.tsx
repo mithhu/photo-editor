@@ -16,10 +16,13 @@ import { useBusyAnnouncement } from './hooks/useBusyAnnouncement'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
 import { announce } from './utils/announce'
+import { spotForNewText } from './data/newText'
+import { lazyPart, whenIdle } from './utils/lazyPart'
 import { ImageUpload } from './components/ImageUpload'
 import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { focusSectionLinks } from './components/sectionLinks'
 import { SaveStatus } from './components/SaveStatus'
 import { SavedProjects } from './components/SavedProjects'
 import { UpdateNotice } from './components/UpdateNotice'
@@ -33,39 +36,17 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: string }>
 }
 
-const EditorCanvas = lazy(() =>
-  import('./components/EditorCanvas').then((m) => ({ default: m.EditorCanvas }))
-)
-const EditorSidebar = lazy(() =>
-  import('./components/EditorSidebar').then((m) => ({ default: m.EditorSidebar }))
-)
-const MobileBottomTray = lazy(() =>
-  import('./components/MobileBottomTray').then((m) => ({ default: m.MobileBottomTray }))
-)
-const ShareModal = lazy(() =>
-  import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
-)
-const BeforeAfterCard = lazy(() =>
-  import('./components/BeforeAfterCard').then((m) => ({ default: m.BeforeAfterCard }))
-)
-const ExportDialog = lazy(() =>
-  import('./components/ExportDialog').then((m) => ({ default: m.ExportDialog }))
-)
-const CollageBuilder = lazy(() =>
-  import('./components/CollageBuilder').then((m) => ({ default: m.CollageBuilder }))
-)
-const BatchProcessor = lazy(() =>
-  import('./components/BatchProcessor').then((m) => ({ default: m.BatchProcessor }))
-)
-const OnboardingTour = lazy(() =>
-  import('./components/OnboardingTour').then((m) => ({ default: m.OnboardingTour }))
-)
-const ShortcutsOverlay = lazy(() =>
-  import('./components/ShortcutsOverlay').then((m) => ({ default: m.ShortcutsOverlay }))
-)
-const CompareSlider = lazy(() =>
-  import('./components/CompareSlider').then((m) => ({ default: m.CompareSlider }))
-)
+const EditorCanvas = lazyPart(() => import('./components/EditorCanvas').then((m) => m.EditorCanvas))
+const EditorSidebar = lazyPart(() => import('./components/EditorSidebar').then((m) => m.EditorSidebar))
+const MobileBottomTray = lazyPart(() => import('./components/MobileBottomTray').then((m) => m.MobileBottomTray))
+const ShareModal = lazyPart(() => import('./components/ShareModal').then((m) => m.ShareModal))
+const BeforeAfterCard = lazyPart(() => import('./components/BeforeAfterCard').then((m) => m.BeforeAfterCard))
+const ExportDialog = lazyPart(() => import('./components/ExportDialog').then((m) => m.ExportDialog))
+const CollageBuilder = lazyPart(() => import('./components/CollageBuilder').then((m) => m.CollageBuilder))
+const BatchProcessor = lazyPart(() => import('./components/BatchProcessor').then((m) => m.BatchProcessor))
+const OnboardingTour = lazyPart(() => import('./components/OnboardingTour').then((m) => m.OnboardingTour))
+const ShortcutsOverlay = lazyPart(() => import('./components/ShortcutsOverlay').then((m) => m.ShortcutsOverlay))
+const CompareSlider = lazyPart(() => import('./components/CompareSlider').then((m) => m.CompareSlider))
 
 function EditorFallback() {
   return (
@@ -78,12 +59,11 @@ function EditorFallback() {
   )
 }
 
-function newTextOverlay(): TextOverlay {
+function newTextOverlay(existing: TextOverlay[]): TextOverlay {
   return {
     id: String(Date.now()),
     text: 'Text',
-    x: 0.5,
-    y: 0.5,
+    ...spotForNewText(existing),
     fontSize: 32,
     color: '#ffffff',
     fontFamily: 'sans-serif',
@@ -162,6 +142,18 @@ export default function App() {
   const { saveState, saveChecked, savedProjects, openSaved, discardSaved, clear, flush, reload } = useProjectSave(imageSrc, originalImageSrc, editState, makeThumbnail)
 
   useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
+
+  // Saving the photo must also work if the connection drops later
+  const hasPhoto = imageSrc !== null
+  useEffect(() => {
+    if (!hasPhoto) return
+    return whenIdle(() => {
+      // Safari never downloads a part again once it has failed, until the page is reloaded
+      if (!navigator.onLine) return
+      ExportDialog.preload()
+      ShareModal.preload()
+    })
+  }, [hasPhoto])
 
   useEffect(() => {
     if (!imageSrc) {
@@ -327,6 +319,7 @@ export default function App() {
 
   if (mode === 'collage') {
     return (
+      <ErrorBoundary onClose={() => setMode('editor')}>
       <Suspense fallback={<EditorFallback />}>
         <CollageBuilder
           onComplete={(dataUrl: string) => {
@@ -335,11 +328,13 @@ export default function App() {
           onBack={() => setMode('editor')}
         />
       </Suspense>
+      </ErrorBoundary>
     )
   }
 
   if (mode === 'batch') {
     return (
+      <ErrorBoundary onClose={() => setMode('editor')}>
       <Suspense fallback={<EditorFallback />}>
         <BatchProcessor
           editState={editState}
@@ -347,6 +342,7 @@ export default function App() {
           onBack={() => setMode('editor')}
         />
       </Suspense>
+      </ErrorBoundary>
     )
   }
 
@@ -390,12 +386,19 @@ export default function App() {
   const addTextOverlay = (): void =>
     applyChange((s: EditState) => ({
       ...s,
-      textOverlays: [...(s.textOverlays || []), newTextOverlay()],
+      textOverlays: [...(s.textOverlays || []), newTextOverlay(s.textOverlays || [])],
     }))
 
   return (
     <div className="h-dvh flex flex-col overflow-hidden safe-area-top safe-area-x">
       <UpdateNotice onUpdate={handleUpdate} />
+      <button
+        type="button"
+        onClick={focusSectionLinks}
+        className="sr-only lg:focus:not-sr-only lg:focus:absolute lg:focus:z-[60] lg:focus:top-2 lg:focus:left-2 max-lg:hidden px-3 py-1.5 text-xs font-medium bg-indigo-500 text-white rounded-lg"
+      >
+        Skip to editing tools
+      </button>
       <EditorHeader
         onUndo={undo}
         onRedo={redo}
@@ -486,6 +489,7 @@ export default function App() {
             photoVersion={photoVersion}
             onClose={() => setShowShareModal(false)}
             onBeforeAfter={() => { setShowShareModal(false); setShowBeforeAfter(true) }}
+            onSave={() => { setShowShareModal(false); setShowExportDialog(true) }}
           />
         )}
         {showBeforeAfter && originalImageSrc && (

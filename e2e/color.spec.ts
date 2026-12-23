@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { exportPhoto, expect, openPhoto, previewPicture, slider, test, undoButton } from './app'
+import { exportPhoto, expect, openPhoto, openSection, previewPicture, slider, test, undoButton } from './app'
 import { BLUE, GREEN, makePhoto, RED, SAND, testPhoto, type PhotoFile } from './photos'
 import { colorAt, expectColor, expectSameLook, type Picture } from './pictures'
 
@@ -44,6 +44,7 @@ test('Shadows, Highlights and Exposure each move their own tones', async ({ page
 
 test('an HSL slider changes its own colour only, in the preview and the file', async ({ page }) => {
   await openPhoto(page, testPhoto())
+  await openSection(page, 'Color')
   await page.getByRole('group', { name: 'Color to change' }).getByRole('button', { name: 'blue' }).click()
   await slider(page, 'blue saturation').fill('-1')
   const shown = await previewPicture(page)

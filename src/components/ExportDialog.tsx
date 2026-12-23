@@ -2,13 +2,15 @@ import React, { useState, useEffect, useMemo } from 'react'
 import type { OutputSize, Size } from '../render/layout'
 import { getRenderLimits } from '../render/limits'
 import type { RenderOptions, RenderResult } from '../render/renderImage'
-import { computeExportPlacement, type FitMode } from '../utils/exportGeometry'
+import { computeExportPlacement, type FitMode, describeCutOff } from '../utils/exportGeometry'
 import { encodeExport, type ExportSettings } from '../utils/exportImage'
 import { downloadBlob } from '../utils/shareUtils'
 import { announce } from '../utils/announce'
 import { useFinishedPhoto } from '../hooks/useFinishedPhoto'
 import { Dialog, DialogHeader } from './Dialog'
 import { WaitNotice } from './WaitNotice'
+import { ExportPreview } from './ExportPreview'
+import { NumberField } from './NumberField'
 
 interface ExportPreset {
   id: string
@@ -112,6 +114,7 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
   const exportSize: Size = { w: exportW, h: exportH }
   const hasSize = photoW > 0 && photoH > 0
   const placement = hasSize ? computeExportPlacement(photoSize, exportSize, fitMode) : null
+  const cutOff = placement && describeCutOff(placement, photoSize)
   const tooLarge = Math.max(exportW, exportH) > limits.maxDimension || exportW * exportH > limits.maxPixels
 
   const settings = useMemo<ExportSettings>(() => ({
@@ -159,14 +162,12 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
     }
   }
 
-  const handleWidthChange = (value: number): void => {
-    const w = Math.max(1, Math.round(value))
+  const handleWidthChange = (w: number): void => {
     setSelectedPreset(null)
     setCustomSize({ w, h: lockRatio ? Math.max(1, Math.round((w * photoH) / photoW)) : exportH })
   }
 
-  const handleHeightChange = (value: number): void => {
-    const h = Math.max(1, Math.round(value))
+  const handleHeightChange = (h: number): void => {
     setSelectedPreset(null)
     setCustomSize({ w: lockRatio ? Math.max(1, Math.round((h * photoW) / photoH)) : exportW, h })
   }
@@ -200,7 +201,16 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
       <DialogHeader title="Export" onClose={onClose} />
       <WaitNotice waitingFor={waitingFor} onSkip={stopWaiting} />
 
-      <div className="px-5 pb-5 space-y-4">
+      <ExportPreview photo={rendered?.canvas ?? null} settings={settings} hidden={tooLarge || !hasSize}>
+        {cutOff && (
+          <p role="status" className="text-xs text-amber-400">
+            Cuts off the {cutOff.sides}: {cutOff.percent}% of your photo.{' '}
+            <button type="button" onClick={() => setFitMode('fit')} className="underline hover:text-amber-300">Show all of it instead</button>
+          </p>
+        )}
+      </ExportPreview>
+
+      <div className="px-5 pt-4 pb-4 space-y-4">
         <div>
           <span className="text-sm text-zinc-400 block mb-2">Presets</span>
           <div role="group" aria-label="Size presets" className="flex flex-wrap gap-1.5">
@@ -256,12 +266,12 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
             <div className="mt-3 flex items-end gap-2">
               <div className="flex-1">
                 <label htmlFor="export-width" className="text-xs text-zinc-500 block mb-1">Width</label>
-                <input
+                <NumberField
                   id="export-width"
-                  type="number"
                   min={1}
+                  max={limits.maxDimension}
                   value={exportW}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleWidthChange(Number(e.target.value))}
+                  onChange={handleWidthChange}
                   className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
                 />
               </div>
@@ -278,12 +288,12 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
               </button>
               <div className="flex-1">
                 <label htmlFor="export-height" className="text-xs text-zinc-500 block mb-1">Height</label>
-                <input
+                <NumberField
                   id="export-height"
-                  type="number"
                   min={1}
+                  max={limits.maxDimension}
                   value={exportH}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleHeightChange(Number(e.target.value))}
+                  onChange={handleHeightChange}
                   className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
                 />
               </div>
@@ -421,13 +431,17 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
             This device can't handle your photo at full size, so the largest it can export is {formatDimensions(photoSize)} px.
           </p>
         )}
-        {tooLarge ? (
-          <p role="alert" className="text-xs text-red-400">
-            That size is too large for this device. Choose a smaller width or height.
-          </p>
-        ) : placement?.enlarged && (
+        {!tooLarge && placement?.enlarged && (
           <p className="text-xs text-amber-400">
             This is larger than your photo ({formatDimensions(photoSize)} px), so it will be enlarged and may look soft.
+          </p>
+        )}
+      </div>
+
+      <div className="sticky bottom-0 z-10 px-5 pt-3 pb-5 space-y-3 bg-zinc-900 border-t border-zinc-800">
+        {tooLarge && (
+          <p role="alert" className="text-xs text-red-400">
+            That size is too large for this device. Choose a smaller width or height.
           </p>
         )}
         {(saveError || currentFile?.error) && (
@@ -440,9 +454,8 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
             {retrySmaller && <button onClick={retrySmaller} className="ml-2 underline hover:text-red-300">Make it smaller</button>}
           </div>
         )}
-
         {showSharePrompt ? (
-          <div className="space-y-3 pt-2">
+          <div className="space-y-3">
             <div className="text-center">
               <span className="text-lg" aria-hidden>🎉</span>
               <h3 className="text-sm font-semibold text-zinc-200 mt-1">Photo saved! Share your creation?</h3>
@@ -468,7 +481,7 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
             </div>
           </div>
         ) : (
-          <div className="flex gap-2 pt-2">
+          <div className="flex gap-2">
             <button
               onClick={handleDownload}
               disabled={!canDownload}

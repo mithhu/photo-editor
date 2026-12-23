@@ -1,3 +1,5 @@
+import type { Size } from '../render/layout'
+
 /**
  * The preview has more pixels while zoomed in. Tools that measure it read a
  * copy at its usual size, so they are as quick and give the same answer.
@@ -13,4 +15,10 @@ export function previewAtUsualSize(canvas: HTMLCanvasElement): HTMLCanvasElement
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(canvas, 0, 0, copy.width, copy.height)
   return copy
+}
+
+/** Size of the preview in layout pixels, the unit of text and brush sizes. Small photos are shown larger than this. */
+export function previewLayoutSize(canvas: HTMLCanvasElement): Size {
+  const enlarged = Number(canvas.dataset.enlarged) || 1
+  return { w: canvas.offsetWidth / enlarged, h: canvas.offsetHeight / enlarged }
 }

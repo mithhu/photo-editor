@@ -59,6 +59,28 @@ export function transformPoint(m: Matrix, p: Point): Point {
   return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] }
 }
 
+const rotateBy = (deg: number): Matrix => {
+  const c = Math.cos(rad(deg)), s = Math.sin(rad(deg))
+  return [c, s, -s, c, 0, 0]
+}
+
+/** Turns and skews, around the middle of the crop */
+function turnMatrix({ rotation, perspective }: Pick<GeometryEdits, 'rotation' | 'perspective'>): Matrix {
+  const p = perspective ?? { horizontal: 0, vertical: 0, rotation: 0 }
+  let m = rotateBy(rotation)
+  if (p.rotation) m = multiply(m, rotateBy(p.rotation))
+  if (p.horizontal) m = multiply(m, [1, 0, Math.tan(rad(p.horizontal)), 1, 0, 0])
+  if (p.vertical) m = multiply(m, [1, Math.tan(rad(p.vertical)), 0, 1, 0, 0])
+  return m
+}
+
+/** How many times smaller a frame of this size must be to show nothing outside the turned crop */
+function shrinkToFill(crop: Size, frame: Size, turn: Matrix): number {
+  const back = invert(turn)
+  const corners = [{ x: frame.w / 2, y: frame.h / 2 }, { x: -frame.w / 2, y: frame.h / 2 }].map((c) => transformPoint(back, c))
+  return Math.max(1, ...corners.map((c) => Math.max(Math.abs(c.x) / (crop.w / 2), Math.abs(c.y) / (crop.h / 2))))
+}
+
 export function computeLayout(source: Size, edits: GeometryEdits, viewport: Size): Layout {
   const { customCrop, cropRatio, rotation, perspective } = edits
   let crop: Layout['crop']
@@ -82,31 +104,41 @@ export function computeLayout(source: Size, edits: GeometryEdits, viewport: Size
 
   const cos = Math.abs(Math.cos(rad(rotation)))
   const sin = Math.abs(Math.sin(rad(rotation)))
-  const rotatedW = crop.w * cos + crop.h * sin
-  const rotatedH = crop.w * sin + crop.h * cos
+  let rotatedW = crop.w * cos + crop.h * sin
+  let rotatedH = crop.w * sin + crop.h * cos
 
   const p = perspective ?? { horizontal: 0, vertical: 0, rotation: 0 }
   const skewed = p.horizontal !== 0 || p.vertical !== 0 || p.rotation !== 0
+  const fills = skewed && !!p.fill
+  if (fills) {
+    const shrink = shrinkToFill(crop, { w: rotatedW, h: rotatedH }, turnMatrix(edits))
+    rotatedW /= shrink
+    rotatedH /= shrink
+  }
   const availW = Math.max(1, viewport.w - VIEWPORT_MARGIN)
   const availH = Math.max(1, viewport.h - VIEWPORT_MARGIN)
-  const scale = Math.min(availW / rotatedW, availH / rotatedH, 1) * (skewed ? 0.88 : 1)
+  const scale = Math.min(availW / rotatedW, availH / rotatedH, 1) * (skewed && !fills ? 0.88 : 1)
 
   return { crop, width: rotatedW * scale, height: rotatedH * scale, scale }
 }
 
+const MAX_ENLARGEMENT = 8
+
+/**
+ * How much larger to show a photo that is smaller than the space for it. Only for
+ * the screen: layout pixels, and with them text sizes and exports, stay as they are.
+ */
+export function enlargementToFit(layout: Layout, viewport: Size): number {
+  // Below this the photo was made smaller to fit, so it already fills the space
+  if (layout.scale < 0.88) return 1
+  const fit = Math.min((viewport.w - VIEWPORT_MARGIN) / layout.width, (viewport.h - VIEWPORT_MARGIN) / layout.height)
+  return Math.min(MAX_ENLARGEMENT, Math.max(1, fit))
+}
+
 /** Matrix taking source pixels to layout pixels. */
 export function sourceToLayout(layout: Layout, edits: GeometryEdits): Matrix {
-  const { rotation, flipH, flipV, perspective } = edits
-  const p = perspective ?? { horizontal: 0, vertical: 0, rotation: 0 }
-  const rotate = (deg: number): Matrix => {
-    const c = Math.cos(rad(deg)), s = Math.sin(rad(deg))
-    return [c, s, -s, c, 0, 0]
-  }
-  let m: Matrix = [1, 0, 0, 1, layout.width / 2, layout.height / 2]
-  m = multiply(m, rotate(rotation))
-  if (p.rotation) m = multiply(m, rotate(p.rotation))
-  if (p.horizontal) m = multiply(m, [1, 0, Math.tan(rad(p.horizontal)), 1, 0, 0])
-  if (p.vertical) m = multiply(m, [1, Math.tan(rad(p.vertical)), 0, 1, 0, 0])
+  const { flipH, flipV } = edits
+  let m = multiply([1, 0, 0, 1, layout.width / 2, layout.height / 2], turnMatrix(edits))
   m = multiply(m, [layout.scale * (flipH ? -1 : 1), 0, 0, layout.scale * (flipV ? -1 : 1), 0, 0])
   return multiply(m, [1, 0, 0, 1, -layout.crop.w / 2 - layout.crop.x, -layout.crop.h / 2 - layout.crop.y])
 }
@@ -131,6 +163,15 @@ export function cropToScreen(edits: GeometryEdits): Matrix {
   const turned = withoutCrop(edits)
   // For a unit square, layout size and turns keep fractions as they are
   return sourceToLayout(computeLayout(unit, turned, { w: 100, h: 100 }), turned)
+}
+
+/** Corners of the finished picture on the whole photo, as fractions of it. Differs from the crop once the photo is straightened. */
+export function frameInSource(layout: Layout, edits: GeometryEdits, source: Size): Point[] {
+  const back = invert(sourceToLayout(layout, edits))
+  return [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => {
+    const p = transformPoint(back, { x: x * layout.width, y: y * layout.height })
+    return { x: p.x / source.w, y: p.y / source.h }
+  })
 }
 
 export interface OutputSize {

@@ -67,6 +67,16 @@ function ShareIcon(): React.JSX.Element {
   )
 }
 
+function SaveIcon(): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" y1="15" x2="12" y2="3" />
+    </svg>
+  )
+}
+
 function CheckIcon(): React.JSX.Element {
   return (
     <svg viewBox="0 0 24 24" className="w-5 h-5 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -81,9 +91,11 @@ interface ShareModalProps {
   photoVersion: object
   onClose: () => void
   onBeforeAfter?: () => void
+  /** Opens the export dialog */
+  onSave: () => void
 }
 
-export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }: ShareModalProps) {
+export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter, onSave }: ShareModalProps) {
   const [copied, setCopied] = useState<boolean>(false)
   const [instaCopied, setInstaCopied] = useState<boolean>(false)
   const [twitterCopied, setTwitterCopied] = useState<boolean>(false)
@@ -123,7 +135,7 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
       setError(null)
       await copyImageToClipboard(image)
       setTwitterCopied(true)
-      announce('Image copied. Paste it into your post.')
+      announce('Photo copied. Paste it into your post.')
       setTimeout(() => setTwitterCopied(false), 5000)
     } catch (e: unknown) {
       setError(describeCopyError(e))
@@ -135,15 +147,9 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
     openFacebookShare()
   }
 
-  const handleWhatsApp = async (): Promise<void> => {
-    if (hasNativeShare && image) {
-      try {
-        await shareNative(image)
-        onClose()
-        return
-      } catch { /* fall through to URL */ }
-    }
-    openWhatsAppShare()
+  const handleWhatsApp = (): void => {
+    if (hasNativeShare) void handleNativeShare()
+    else openWhatsAppShare()
   }
 
   const handleInstagram = async (): Promise<void> => {
@@ -152,7 +158,7 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
       setError(null)
       await copyImageToClipboard(image)
       setInstaCopied(true)
-      announce('Image copied. Open Instagram to paste it.')
+      announce('Photo copied. Open Instagram to paste it.')
       setTimeout(() => setInstaCopied(false), 4000)
     } catch (e: unknown) {
       setError(describeCopyError(e))
@@ -160,6 +166,23 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
   }
 
   const btnClass = 'flex items-center gap-3 w-full px-4 py-3 rounded-lg transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed'
+
+  const primary = 'bg-indigo-500 hover:bg-indigo-600 text-white'
+  const plain = 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
+  const done = 'bg-green-500/10 text-green-400'
+  const heading = 'px-1 pt-1 text-xs text-zinc-500'
+  const hint = 'text-xs text-zinc-500'
+
+  // Without a share sheet, a website can only hand WhatsApp a link
+  const whatsApp = (
+    <button onClick={handleWhatsApp} disabled={hasNativeShare && !image} className={`${btnClass} ${plain}`}>
+      <WhatsAppIcon />
+      <div className="flex flex-col">
+        <span>WhatsApp</span>
+        <span className={hint}>{hasNativeShare ? 'Choose WhatsApp in the list that opens' : 'Shares a link to this app, not your photo'}</span>
+      </div>
+    </button>
+  )
 
   return (
     <Dialog label="Share" onClose={onClose}>
@@ -187,6 +210,25 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
         </div>
       )}
 
+      <div className="px-3 pb-3 flex flex-col gap-1">
+        {hasNativeShare && (
+          <button onClick={handleNativeShare} disabled={!image} className={`${btnClass} ${primary}`}>
+            <ShareIcon />
+            <span className="font-medium">Share photo…</span>
+          </button>
+        )}
+
+        <button onClick={onSave} className={`${btnClass} ${hasNativeShare ? plain : primary}`}>
+          <SaveIcon />
+          <span className="font-medium">Save photo…</span>
+        </button>
+
+        <button onClick={handleCopy} disabled={!image} className={`${btnClass} ${copied ? done : plain}`}>
+          {copied ? <CheckIcon /> : <ClipboardIcon />}
+          <span>{copied ? 'Copied!' : 'Copy photo'}</span>
+        </button>
+      </div>
+
       {onBeforeAfter && (
         <div className="px-3 pb-2">
           <button
@@ -208,47 +250,37 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
       )}
 
       <div className="px-3 pb-3 flex flex-col gap-1">
-        {hasNativeShare && (
-          <button onClick={handleNativeShare} disabled={!image} className={`${btnClass} bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400`}>
-            <ShareIcon />
-            <span className="font-medium">Share...</span>
-          </button>
-        )}
-
-        <button onClick={handleCopy} disabled={!image} className={`${btnClass} ${copied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
-          {copied ? <CheckIcon /> : <ClipboardIcon />}
-          <span>{copied ? 'Copied!' : 'Copy to Clipboard'}</span>
-        </button>
-      </div>
-
-      <div className="mx-5 border-t border-zinc-700/60" />
-
-      <div className="px-3 py-3 flex flex-col gap-1">
-        <button onClick={handleTwitter} disabled={!image} className={`${btnClass} ${twitterCopied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
+        <h3 className={heading}>Post your photo</h3>
+        <button onClick={handleTwitter} disabled={!image} className={`${btnClass} ${twitterCopied ? done : plain}`}>
           <TwitterIcon />
           <div className="flex flex-col">
-            <span>{twitterCopied ? 'Image copied! Paste in tweet with Cmd+V' : 'Twitter / X'}</span>
-            {!twitterCopied && <span className="text-xs text-zinc-500">Copies image, then opens Twitter</span>}
+            <span>{twitterCopied ? 'Photo copied! Now paste it into your post' : 'Twitter / X'}</span>
+            {!twitterCopied && <span className={hint}>Copies your photo, then opens Twitter for you to paste it</span>}
           </div>
         </button>
 
-        <button onClick={handleFacebook} className={`${btnClass} bg-zinc-800 hover:bg-zinc-700 text-zinc-200`}>
-          <FacebookIcon />
-          <span>Facebook</span>
-        </button>
-
-        <button onClick={handleWhatsApp} disabled={hasNativeShare && preparing} className={`${btnClass} bg-zinc-800 hover:bg-zinc-700 text-zinc-200`}>
-          <WhatsAppIcon />
-          <span>WhatsApp</span>
-        </button>
-
-        <button onClick={handleInstagram} disabled={!image} className={`${btnClass} ${instaCopied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
+        <button onClick={handleInstagram} disabled={!image} className={`${btnClass} ${instaCopied ? done : plain}`}>
           <InstagramIcon />
           <div className="flex flex-col">
-            <span>{instaCopied ? 'Image copied! Open Instagram to paste' : 'Instagram'}</span>
-            {!instaCopied && <span className="text-xs text-zinc-500">Copies image to clipboard</span>}
+            <span>{instaCopied ? 'Photo copied! Open Instagram to paste it' : 'Instagram'}</span>
+            {!instaCopied && <span className={hint}>Copies your photo for you to paste</span>}
           </div>
         </button>
+
+        {hasNativeShare && whatsApp}
+      </div>
+
+      <div className="px-3 pb-4 flex flex-col gap-1">
+        <h3 className={heading}>Tell people about PhotosAI</h3>
+        <button onClick={handleFacebook} className={`${btnClass} ${plain}`}>
+          <FacebookIcon />
+          <div className="flex flex-col">
+            <span>Facebook</span>
+            <span className={hint}>Shares a link to this app, not your photo</span>
+          </div>
+        </button>
+
+        {!hasNativeShare && whatsApp}
       </div>
     </Dialog>
   )

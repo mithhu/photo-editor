@@ -3,6 +3,8 @@ import type { EditState, FaceKeypoint, Resize } from '../types'
 import {
   detectAndCacheKeypoints, hasActiveAge, hasActiveBeauty, hasActiveEmotion, hasActiveMakeup, hasActiveReshape, runBeautyPipeline,
 } from '../utils/beautyPipeline'
+import { enhanceTone } from '../utils/autoEnhance'
+import { measureCanvas, type PhotoStats } from '../utils/photoStats'
 import { getFaceToolsStatus } from '../utils/faceMesh'
 import { isDragged } from '../utils/faceStickerPlacement'
 import type { FaceLayer } from './faceLayer'
@@ -33,6 +35,44 @@ export function describeSkippedEdits(edits: EditState): string | null {
     edits.faceStickers?.some(isDragged) && 'sticker positions',
   ].filter((s): s is string => !!s)
   return skipped.length > 0 ? `Not copied, as they only fit the original photo: ${skipped.join(', ')}.` : null
+}
+
+export interface BatchChoices {
+  /** Correct the light and colour of each photo by itself */
+  enhance: boolean
+  /** Filter for all photos, or 'none' */
+  preset: string
+  /** Longest side to make larger photos smaller to, or 0 */
+  maxSide: number
+  format: 'auto' | 'png'
+}
+
+export const NO_CHOICES: BatchChoices = { enhance: false, preset: 'none', maxSide: 0, format: 'auto' }
+
+/** The person's edits, plus what was chosen for these photos. Enhance and filters are only offered without edits. */
+export function editsForPhoto(edits: EditState, choices: BatchChoices, measure: () => PhotoStats): EditState {
+  return {
+    ...edits,
+    ...(choices.enhance ? enhanceTone(measure()) : {}),
+    ...(choices.preset !== 'none' ? { preset: choices.preset } : {}),
+  }
+}
+
+/** Resize that brings the longest side down to `maxSide`. Smaller photos stay as they are. */
+export function limitSide(photo: Size, resize: Resize, maxSide: number): Resize {
+  const size = resize.width > 0 && resize.height > 0 ? { w: resize.width, h: resize.height } : photo
+  if (maxSide <= 0 || Math.max(size.w, size.h) <= maxSide) return resize
+  return fitResize(size, { width: maxSide, height: maxSide, lockAspect: true })
+}
+
+/** Small copy to measure light and colour on */
+export function measureForBatch(photo: HTMLImageElement): PhotoStats {
+  const fit = Math.min(1, 512 / Math.max(photo.naturalWidth, photo.naturalHeight))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(photo.naturalWidth * fit))
+  canvas.height = Math.max(1, Math.round(photo.naturalHeight * fit))
+  canvas.getContext('2d')!.drawImage(photo, 0, 0, canvas.width, canvas.height)
+  return measureCanvas(canvas)
 }
 
 /** Largest size with the photo's own shape that fits the Resize tool's dimensions. */
@@ -75,8 +115,8 @@ function isTransparent(canvas: HTMLCanvasElement): boolean {
   return false
 }
 
-export async function encodeBatchImage(canvas: HTMLCanvasElement): Promise<Blob> {
-  const type = isTransparent(canvas) ? 'image/png' : 'image/jpeg'
+export async function encodeBatchImage(canvas: HTMLCanvasElement, format: BatchChoices['format'] = 'auto'): Promise<Blob> {
+  const type = format === 'png' || isTransparent(canvas) ? 'image/png' : 'image/jpeg'
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92))
   if (!blob) throw new Error('Could not save this photo. It may be too large for this device')
   return blob
@@ -101,7 +141,7 @@ export interface BatchRender {
 }
 
 /** Render one photo. `edits` must come from editsForBatch. */
-export async function renderForBatch(photo: HTMLImageElement, edits: EditState, viewport: Size): Promise<BatchRender> {
+export async function renderForBatch(photo: HTMLImageElement, edits: EditState, viewport: Size, maxSide: number = 0): Promise<BatchRender> {
   const { beauty, faceReshape, makeup, emotion, ageTransform } = edits
   const hasFaceEffects = hasActiveBeauty(beauty) || hasActiveReshape(faceReshape) || hasActiveMakeup(makeup)
     || hasActiveEmotion(emotion) || hasActiveAge(ageTransform)
@@ -127,11 +167,12 @@ export async function renderForBatch(photo: HTMLImageElement, edits: EditState, 
 
   const size: Size = { w: photo.naturalWidth, h: photo.naturalHeight }
   const unsized = getOutputSize(size, { ...edits, resize: NO_RESIZE }, viewport)
+  const shape: Size = { w: unsized.width, h: unsized.height }
   const { canvas, limited } = await renderOrShrink({
     source: photo,
     edits: {
       ...edits,
-      resize: fitResize({ w: unsized.width, h: unsized.height }, edits.resize),
+      resize: limitSide(shape, fitResize(shape, edits.resize), maxSide),
       // Without a face, stickers would all land in the middle of the photo.
       faceStickers: faceKeypoints ? edits.faceStickers : [],
     },
