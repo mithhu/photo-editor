@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useRef, useEffect, useCallback } from 'react'
+import { Suspense, useState, useRef, useEffect, useCallback } from 'react'
 import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
@@ -15,6 +15,7 @@ import { useBusyAnnouncement } from './hooks/useBusyAnnouncement'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
 import { announce } from './utils/announce'
+import { lazyPart, whenIdle } from './utils/lazyPart'
 import { ImageUpload } from './components/ImageUpload'
 import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
@@ -28,39 +29,17 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: string }>
 }
 
-const EditorCanvas = lazy(() =>
-  import('./components/EditorCanvas').then((m) => ({ default: m.EditorCanvas }))
-)
-const EditorSidebar = lazy(() =>
-  import('./components/EditorSidebar').then((m) => ({ default: m.EditorSidebar }))
-)
-const MobileBottomTray = lazy(() =>
-  import('./components/MobileBottomTray').then((m) => ({ default: m.MobileBottomTray }))
-)
-const ShareModal = lazy(() =>
-  import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
-)
-const BeforeAfterCard = lazy(() =>
-  import('./components/BeforeAfterCard').then((m) => ({ default: m.BeforeAfterCard }))
-)
-const ExportDialog = lazy(() =>
-  import('./components/ExportDialog').then((m) => ({ default: m.ExportDialog }))
-)
-const CollageBuilder = lazy(() =>
-  import('./components/CollageBuilder').then((m) => ({ default: m.CollageBuilder }))
-)
-const BatchProcessor = lazy(() =>
-  import('./components/BatchProcessor').then((m) => ({ default: m.BatchProcessor }))
-)
-const OnboardingTour = lazy(() =>
-  import('./components/OnboardingTour').then((m) => ({ default: m.OnboardingTour }))
-)
-const ShortcutsOverlay = lazy(() =>
-  import('./components/ShortcutsOverlay').then((m) => ({ default: m.ShortcutsOverlay }))
-)
-const CompareSlider = lazy(() =>
-  import('./components/CompareSlider').then((m) => ({ default: m.CompareSlider }))
-)
+const EditorCanvas = lazyPart(() => import('./components/EditorCanvas').then((m) => m.EditorCanvas))
+const EditorSidebar = lazyPart(() => import('./components/EditorSidebar').then((m) => m.EditorSidebar))
+const MobileBottomTray = lazyPart(() => import('./components/MobileBottomTray').then((m) => m.MobileBottomTray))
+const ShareModal = lazyPart(() => import('./components/ShareModal').then((m) => m.ShareModal))
+const BeforeAfterCard = lazyPart(() => import('./components/BeforeAfterCard').then((m) => m.BeforeAfterCard))
+const ExportDialog = lazyPart(() => import('./components/ExportDialog').then((m) => m.ExportDialog))
+const CollageBuilder = lazyPart(() => import('./components/CollageBuilder').then((m) => m.CollageBuilder))
+const BatchProcessor = lazyPart(() => import('./components/BatchProcessor').then((m) => m.BatchProcessor))
+const OnboardingTour = lazyPart(() => import('./components/OnboardingTour').then((m) => m.OnboardingTour))
+const ShortcutsOverlay = lazyPart(() => import('./components/ShortcutsOverlay').then((m) => m.ShortcutsOverlay))
+const CompareSlider = lazyPart(() => import('./components/CompareSlider').then((m) => m.CompareSlider))
 
 function EditorFallback() {
   return (
@@ -161,6 +140,16 @@ export default function App() {
   const { saveState, saveChecked, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
 
   useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
+
+  // Saving the photo must also work if the connection drops later
+  const hasPhoto = imageSrc !== null
+  useEffect(() => {
+    if (!hasPhoto) return
+    return whenIdle(() => {
+      ExportDialog.preload()
+      ShareModal.preload()
+    })
+  }, [hasPhoto])
 
   useEffect(() => {
     if (!imageSrc) {
@@ -351,6 +340,7 @@ export default function App() {
 
   if (mode === 'collage') {
     return (
+      <ErrorBoundary onClose={() => setMode('editor')}>
       <Suspense fallback={<EditorFallback />}>
         <CollageBuilder
           onComplete={(dataUrl: string) => {
@@ -360,11 +350,13 @@ export default function App() {
           onBack={() => setMode('editor')}
         />
       </Suspense>
+      </ErrorBoundary>
     )
   }
 
   if (mode === 'batch') {
     return (
+      <ErrorBoundary onClose={() => setMode('editor')}>
       <Suspense fallback={<EditorFallback />}>
         <BatchProcessor
           editState={editState}
@@ -372,6 +364,7 @@ export default function App() {
           onBack={() => setMode('editor')}
         />
       </Suspense>
+      </ErrorBoundary>
     )
   }
 
