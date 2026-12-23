@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { maskKey, setActiveMask } from '../state/maskGuide'
 import { Slider } from './Slider'
 
 export interface Mask {
@@ -66,14 +68,25 @@ interface MaskPanelProps {
 }
 
 export function MaskPanel({ masks = [], onMasksChange }: MaskPanelProps) {
-  const addRadial = (): void => {
-    if (masks.length >= MAX_MASKS) return
-    onMasksChange([...(masks || []), createRadialMask()])
-  }
+  // The outline is shown while someone is busy with a mask, here or on the photo
+  useEffect(() => {
+    const handleAttention = (e: Event): void => {
+      const mask = e.target instanceof Element ? e.target.closest('[data-mask-key]') : null
+      setActiveMask(mask?.getAttribute('data-mask-key') ?? null)
+    }
+    document.addEventListener('pointerdown', handleAttention, true)
+    document.addEventListener('focusin', handleAttention)
+    return () => {
+      document.removeEventListener('pointerdown', handleAttention, true)
+      document.removeEventListener('focusin', handleAttention)
+      setActiveMask(null)
+    }
+  }, [])
 
-  const addLinear = (): void => {
+  const add = (mask: Mask): void => {
     if (masks.length >= MAX_MASKS) return
-    onMasksChange([...(masks || []), createLinearMask()])
+    onMasksChange([...masks, mask])
+    setActiveMask(maskKey(mask, masks.length))
   }
 
   const updateMask = (index: number, updates: Partial<Mask>): void => {
@@ -91,14 +104,14 @@ export function MaskPanel({ masks = [], onMasksChange }: MaskPanelProps) {
       <h3 className="text-sm font-semibold text-zinc-300 mb-4">Local Adjustments</h3>
       <div className="flex gap-2 mb-4">
         <button
-          onClick={addRadial}
+          onClick={() => add(createRadialMask())}
           disabled={masks.length >= MAX_MASKS}
           className="flex-1 py-2 text-sm bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-300 rounded-lg transition-colors"
         >
           Add Radial Mask
         </button>
         <button
-          onClick={addLinear}
+          onClick={() => add(createLinearMask())}
           disabled={masks.length >= MAX_MASKS}
           className="flex-1 py-2 text-sm bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-300 rounded-lg transition-colors"
         >
@@ -108,11 +121,15 @@ export function MaskPanel({ masks = [], onMasksChange }: MaskPanelProps) {
       {masks.length >= MAX_MASKS && (
         <p className="text-xs text-zinc-500 mb-3">Max {MAX_MASKS} masks for performance.</p>
       )}
+      {masks.length > 0 && (
+        <p className="text-xs text-zinc-500 mb-3">Drag the dot on the photo to move a mask.</p>
+      )}
       <div className="space-y-4">
         {(masks || []).map((mask, index) => (
           <div
             key={mask.id ?? index}
             role="group"
+            data-mask-key={maskKey(mask, index)}
             aria-label={`${mask.type} mask ${index + 1}`}
             className="p-3 rounded-lg bg-zinc-800/80 border border-zinc-700 space-y-3"
           >

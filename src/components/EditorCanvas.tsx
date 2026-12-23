@@ -16,6 +16,7 @@ import { beginHeal, cloneToCanvas, getRetouchedSource, releaseCanvas, releaseRet
 import { touchedParts, type PhotoPatch } from '../render/touchedParts'
 import { useObjectRemoval } from './useObjectRemoval'
 import { RemovalStatus } from './RemovalStatus'
+import { MaskGuide } from './MaskGuide'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
 import { isOnText, layoutText } from '../render/textLayout'
 import type {
@@ -896,6 +897,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
             onCancel={() => setEditingTextId(null)}
           />
         )}
+        {!mode && <MaskGuide masks={editState.masks} zoom={zoom} onApplyChange={onApplyChange} />}
         <CropOverlay
           cropRegion={cropOverlayRegion!}
           onCropChange={handleCropChange}
