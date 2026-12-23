@@ -37,8 +37,8 @@ export function hasActiveAge(age: AgeTransformSettings | null | undefined): bool
   return !!(age && age.offset !== 0 && age.intensity > 0)
 }
 
-/** Hair turns grey from +20 years on, and is kept out of the smoothing that makes a face younger */
-const needsHair = (age: AgeTransformSettings | null): boolean => !!age && (age.offset > 20 || age.offset < 0)
+/** Hair turns grey, and is kept free of wrinkles and smoothing */
+const needsHair = (age: AgeTransformSettings | null): boolean => !!age && age.offset !== 0
 
 /** Longest side of the area worked on for one face. Larger is slower but sharper. */
 const MAX_FACE_DIM = 1536
