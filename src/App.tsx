@@ -4,6 +4,7 @@ import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
 import { useEditHistory } from './hooks/useEditHistory'
 import { useProjectSave } from './hooks/useProjectSave'
+import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
 import { OnboardingTour } from './components/OnboardingTour'
@@ -178,81 +179,42 @@ export default function App() {
   }
 
   useEffect(() => {
+    const toggleTool = (tool: NonNullable<EditState['drawingMode']>, clears: Partial<EditState> = {}): void =>
+      applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === tool ? null : tool, ...clears }))
+    const resizeBrush = (by: number): void =>
+      applyChange((s: EditState) => ({ ...s, brushSize: Math.max(1, Math.min(50, (s.brushSize ?? 5) + by)) }))
+    const noSelection = { selectionMask: null, selectionSize: null }
+
+    const actions: Record<ShortcutId, () => void> = {
+      undo,
+      redo,
+      brush: () => toggleTool('brush'),
+      eraser: () => toggleTool('eraser'),
+      heal: () => toggleTool('heal', { healSource: null }),
+      blur: () => toggleTool('blur'),
+      wand: () => toggleTool('wand', noSelection),
+      picker: () => toggleTool('picker'),
+      delete: () => editSelection('erase'),
+      exit: () => applyChange({ drawingMode: null, healSource: null, ...noSelection }),
+      smaller: () => resizeBrush(-5),
+      bigger: () => resizeBrush(5),
+      help: () => setShowShortcutsOverlay((v) => !v),
+    }
+    const mayRepeat: ReadonlySet<ShortcutId> = new Set(['undo', 'redo', 'smaller', 'bigger'])
+
     const handleKeyDown = (e: KeyboardEvent): void => {
-      const tag = (document.activeElement as HTMLElement | null)?.tagName?.toLowerCase()
-      if (tag === 'input' || tag === 'textarea') return
-
-      if (e.key === '?') {
-        e.preventDefault()
-        if (imageSrc) setShowShortcutsOverlay((v) => !v)
-        return
-      }
-
-      if (showShortcutsOverlay) {
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          setShowShortcutsOverlay(false)
-        }
-        return
-      }
-
-      if (!imageSrc) return
-
-      if ((e.metaKey || e.ctrlKey) && e.key === 'z') {
-        e.preventDefault()
-        if (e.shiftKey) redo()
-        else undo()
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'y') {
-        e.preventDefault()
-        redo()
-      }
-      if (e.key === 'b') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'brush' ? null : 'brush' }))
-      }
-      if (e.key === 'e') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'eraser' ? null : 'eraser' }))
-      }
-      if (e.key === 'h') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'heal' ? null : 'heal', healSource: null }))
-      }
-      if (e.key === 'i') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'picker' ? null : 'picker' }))
-      }
-      if (e.key === 'w') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'wand' ? null : 'wand', selectionMask: null, selectionSize: null }))
-      }
-      if (e.key === 'g') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'blur' ? null : 'blur' }))
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: null, healSource: null, selectionMask: null, selectionSize: null }))
-      }
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (editState.selectionMask && editState.drawingMode === 'wand') {
-          e.preventDefault()
-          editSelection('erase')
-        }
-      }
-      if (e.key === '[' || e.key === '-') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, brushSize: Math.max(1, (s.brushSize ?? 5) - 5) }))
-      }
-      if (e.key === ']' || e.key === '+' || e.key === '=') {
-        e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, brushSize: Math.min(50, (s.brushSize ?? 5) + 5) }))
-      }
+      if (!imageSrc || mode !== 'editor' || takesTyping(document.activeElement as HTMLElement | null)) return
+      const id = matchShortcut(e)
+      if (!id || (e.repeat && !mayRepeat.has(id))) return
+      // The overlay closes itself on Escape
+      if (showShortcutsOverlay && id !== 'help') return
+      if (id === 'delete' && !(editState.selectionMask && editState.drawingMode === 'wand')) return
+      e.preventDefault()
+      actions[id]()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [imageSrc, showShortcutsOverlay, undo, redo, applyChange, editSelection, editState.drawingMode, editState.selectionMask])
+  }, [imageSrc, mode, showShortcutsOverlay, undo, redo, applyChange, editSelection, editState.drawingMode, editState.selectionMask])
 
   const handleImageLoad = (src: string): void => {
     openImage(src)
@@ -452,7 +414,6 @@ export default function App() {
             handleRef={editorRef}
             viewportRef={viewportRef}
             faceKeypoints={faceKeypoints}
-            onZoomPanChange={(v: Partial<EditState>) => applyChange((s: EditState) => ({ ...s, ...v }))}
             onApplyChange={applyChange}
             onBeautyProcessingChange={setBeautyProcessing}
           />

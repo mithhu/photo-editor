@@ -18,17 +18,20 @@ export function sourceSize(source: PhotoSource): Size {
     : { w: source.width, h: source.height }
 }
 
-/** Copy of the photo, scaled down only when it exceeds what this device can draw. */
-export function cloneToCanvas(source: PhotoSource): HTMLCanvasElement {
+/** Copy of the photo, scaled down when it exceeds what this device can draw or a smaller size is asked for. */
+export function cloneToCanvas(source: PhotoSource, limit: { scale?: number; maxPixels?: number } = {}): HTMLCanvasElement {
   const size = sourceSize(source)
-  const { maxDimension, maxPixels } = getRenderLimits()
-  const fit = Math.min(1, maxDimension / Math.max(size.w, size.h), Math.sqrt(maxPixels / (size.w * size.h)))
-  const w = Math.floor(size.w * fit)
-  const h = Math.floor(size.h * fit)
+  const { maxDimension, maxPixels: deviceMax } = getRenderLimits()
+  const maxPixels = Math.min(deviceMax, limit.maxPixels ?? Infinity)
+  const fit = Math.min(limit.scale ?? 1, 1, maxDimension / Math.max(size.w, size.h), Math.sqrt(maxPixels / (size.w * size.h)))
+  const w = Math.max(1, Math.floor(size.w * fit))
+  const h = Math.max(1, Math.floor(size.h * fit))
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
-  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(source, 0, 0, w, h)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, w, h)
   return canvas
 }
 

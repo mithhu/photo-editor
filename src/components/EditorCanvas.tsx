@@ -1,6 +1,8 @@
 import { useRef, useCallback, useEffect, useState, useMemo, useImperativeHandle } from 'react'
 import { getCropRegion } from '../utils/cropUtils'
 import { CropOverlay } from './CropOverlay'
+import { ZoomControls } from './ZoomControls'
+import { useCanvasGestures } from '../hooks/useCanvasGestures'
 import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
@@ -35,7 +37,6 @@ interface EditorCanvasProps {
   editState: EditState
   canvasRef: React.RefObject<HTMLCanvasElement | null>
   faceKeypoints?: FaceKeypoint[] | null
-  onZoomPanChange: ((val: { zoom: number; panX: number; panY: number }) => void) | null
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null
   onBeautyProcessingChange?: ((processing: boolean) => void) | null
 }
@@ -57,11 +58,13 @@ interface DragState {
   id: string | number
   offsetX: number
   offsetY: number
-  resizing?: boolean
-  initDist?: number
-  initSize?: number
-  sizeKey?: string
-  stateKey?: string
+  /** False until the pointer has clearly moved, so a shaky click is still a click */
+  moved: boolean
+  /** Where the pointer went down, in screen pixels */
+  start: CanvasPoint
+  isTouch: boolean
+  /** Font size, shape size or sticker scale when a pinch started */
+  initSize: number
 }
 
 interface LiveHeal {
@@ -69,11 +72,19 @@ interface LiveHeal {
   session: HealSession
 }
 
-interface TouchState {
-  lastDistance: number
-  startPanX: number
-  startPanY: number
+const VIEW_KEYS: ReadonlySet<string> = new Set(['zoom', 'panX', 'panY'])
+
+const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+
+function differsOnlyInView(a: EditState, b: EditState): boolean {
+  return (Object.keys(b) as (keyof EditState)[]).every((key) => a[key] === b[key] || VIEW_KEYS.has(key))
 }
+
+/** Enough for the preview of a tightly cropped photo on a sharp screen */
+const LIVE_HEAL_PIXELS = 6_000_000
+
+/** A stroke this young when a second finger lands was the start of a pinch */
+const ACCIDENTAL_STROKE_MS = 400
 
 function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: InlineTextEditorProps) {
   const t = textOverlays?.find((o) => String(o.id) === editingTextId)
@@ -92,14 +103,12 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
         autoFocus
         type="text"
         defaultValue={t.text || 'Text'}
+        onFocus={(e: React.FocusEvent<HTMLInputElement>) => { if (e.target.value === 'Text') e.target.select() }}
         onBlur={(e: React.FocusEvent<HTMLInputElement>) => onSave(e.target.value.trim())}
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
           if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
           if (e.key === 'Escape') onCancel()
         }}
-        onClick={(e: React.MouseEvent) => e.stopPropagation()}
-        onMouseDown={(e: React.MouseEvent) => e.stopPropagation()}
-        onTouchStart={(e: React.TouchEvent) => e.stopPropagation()}
         className="bg-black/60 backdrop-blur-sm border-2 border-indigo-500 rounded-lg px-3 py-1.5 text-center outline-none shadow-lg shadow-indigo-500/20"
         style={{
           color: t.color ?? '#ffffff',
@@ -115,30 +124,36 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
   )
 }
 
-export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewportRef, faceKeypoints, onZoomPanChange, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
+export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, handleRef, viewportRef, faceKeypoints, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
   const imageRef = useRef<HTMLImageElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  const [isDrawing, setIsDrawing] = useState<boolean>(false)
+  const photoRef = useRef<HTMLDivElement>(null)
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null)
   const [loadCount, setLoadCount] = useState<number>(0)
   const currentStrokeRef = useRef<BrushStroke | null>(null)
-  const touchRef = useRef<TouchState>({ lastDistance: 0, startPanX: 0, startPanY: 0 })
   const [containerSize, setContainerSize] = useState<{ w: number; h: number } | null>(null)
   const [healCursor, setHealCursor] = useState<CanvasPoint | null>(null)
   const liveHealRef = useRef<LiveHeal | null>(null)
   const [pickerBadge, setPickerBadge] = useState<{ x: number; y: number; color: string } | null>(null)
   const draggingRef = useRef<DragState | null>(null)
   const [editingTextId, setEditingTextId] = useState<string | null>(null)
-  const dragMovedRef = useRef<boolean>(false)
-  const lastTapRef = useRef<number>(0)
+  /** What a touch will do if it ends without becoming a pinch */
+  const pendingTapRef = useRef<(() => void) | null>(null)
   const workerBusyRef = useRef<boolean>(false)
   const redrawRef = useRef<(() => void) | null>(null)
   const geometryRef = useRef<Geometry | null>(null)
   const failuresRef = useRef<number>(0)
   const [previewFailed, setPreviewFailed] = useState<boolean>(false)
   const gestureRef = useRef<number>(0)
+  const pickerTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   /** Colour-graded photo without overlays; rebuilt only when something under them changes */
   const baseRef = useRef<{ canvas: HTMLCanvasElement; key: unknown[] } | null>(null)
+
+  // Zooming and panning only move the finished preview, so they must not redraw it
+  const drawnEditsRef = useRef<EditState>(latestEdits)
+  if (!differsOnlyInView(drawnEditsRef.current, latestEdits)) drawnEditsRef.current = latestEdits
+  const editState = drawnEditsRef.current
+  const { zoom, panX, panY } = latestEdits
 
   useEffect(() => {
     const el = containerRef.current
@@ -155,7 +170,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
   }, [viewportRef])
 
   const {
-    cropRatio, customCrop, zoom, panX, panY, textOverlays, shapeOverlays, layerVisibility,
+    cropRatio, customCrop, textOverlays, shapeOverlays, layerVisibility,
     drawingMode, brushColor, brushSize, brushOpacity, healSource,
     selectionMask, selectionSize, wandTolerance, resize, retouch,
     beauty, faceReshape, makeup, emotion, ageTransform, faceStickers,
@@ -404,36 +419,11 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
     },
   }), [editState, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange])
 
-  const getCanvasPoint = useCallback((e: MouseEvent | React.MouseEvent): CanvasPoint | null => {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    const rect = canvas.getBoundingClientRect()
-    return {
-      x: (e.clientX - rect.left) / rect.width,
-      y: (e.clientY - rect.top) / rect.height,
-    }
+  /** Screen position → preview position (0-1) */
+  const toCanvas = useCallback((at: CanvasPoint): CanvasPoint | null => {
+    const rect = canvasRef.current?.getBoundingClientRect()
+    return rect ? { x: (at.x - rect.left) / rect.width, y: (at.y - rect.top) / rect.height } : null
   }, [canvasRef])
-
-  const getCanvasPointFromTouch = useCallback((touch: React.Touch | Touch): CanvasPoint | null => {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    const rect = canvas.getBoundingClientRect()
-    return {
-      x: (touch.clientX - rect.left) / rect.width,
-      y: (touch.clientY - rect.top) / rect.height,
-    }
-  }, [canvasRef])
-
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
-      e.preventDefault()
-      if (!onZoomPanChange) return
-      const delta = e.deltaY > 0 ? -0.1 : 0.1
-      const newZoom = Math.max(0.5, Math.min(4, zoom + delta))
-      onZoomPanChange({ zoom: newZoom, panX, panY })
-    },
-    [zoom, panX, panY, onZoomPanChange],
-  )
 
   const startHeal = useCallback((pt: CanvasPoint) => {
     const g = geometryRef.current
@@ -448,10 +438,12 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       dy: from.y - start.y,
       radius: (brushSize * 0.5) / g.layout.scale / g.source.w,
     }
-    const session = beginHeal(cloneToCanvas(getRetouchedSource(img, retouch)), op)
+    // Painting on a copy no bigger than the preview keeps large photos smooth. The
+    // stroke is replayed at full size when it ends.
+    const scale = g.layout.scale * (window.devicePixelRatio || 1)
+    const session = beginHeal(cloneToCanvas(getRetouchedSource(img, retouch), { scale, maxPixels: LIVE_HEAL_PIXELS }), op)
     session.dab(start)
     liveHealRef.current = { op, session }
-    setIsDrawing(true)
   }, [healSource, brushSize, retouch, toSource])
 
   const continueHeal = useCallback((pt: CanvasPoint) => {
@@ -467,7 +459,6 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
     const live = liveHealRef.current
     if (!live) return
     liveHealRef.current = null
-    setIsDrawing(false)
     onApplyChange?.((s) => ({ ...s, retouch: [...(s.retouch || []), live.op] }))
   }, [onApplyChange])
 
@@ -481,7 +472,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
     onApplyChange?.((s) => ({ ...s, selectionMask: mask.buffer, selectionSize: size }))
   }, [wandTolerance, onApplyChange])
 
-  const hitTestOverlay = useCallback((pt: CanvasPoint): DragState | null => {
+  const hitTestOverlay = useCallback((pt: CanvasPoint): Pick<DragState, 'type' | 'id' | 'offsetX' | 'offsetY'> | null => {
     const g = geometryRef.current
     if (!g) return null
     const { width: displayW, height: displayH } = g.layout
@@ -528,196 +519,67 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
     return null
   }, [textOverlays, shapeOverlays, layerVisibility, faceStickers, faceKeypoints])
 
-  const handlePickColor = useCallback((e: React.MouseEvent | MouseEvent) => {
+  const pickColor = useCallback((pt: CanvasPoint) => {
     const canvas = canvasRef.current
-    if (!canvas) return
-    const rect = canvas.getBoundingClientRect()
-    const dpr = window.devicePixelRatio || 1
-    const cx = Math.round((e.clientX - rect.left) * dpr * (canvas.width / (rect.width * dpr)))
-    const cy = Math.round((e.clientY - rect.top) * dpr * (canvas.height / (rect.height * dpr)))
-    const ctx = canvas.getContext('2d')!
-    const pixel = ctx.getImageData(cx, cy, 1, 1).data
+    if (!canvas || pt.x < 0 || pt.y < 0 || pt.x >= 1 || pt.y >= 1) return
+    const pixel = canvas.getContext('2d')!.getImageData(Math.floor(pt.x * canvas.width), Math.floor(pt.y * canvas.height), 1, 1).data
     const hex = '#' + [pixel[0], pixel[1], pixel[2]].map(c => c.toString(16).padStart(2, '0')).join('')
     navigator.clipboard?.writeText(hex).catch(() => {})
     onApplyChange?.((s) => ({ ...s, pickedColor: hex }))
-    setPickerBadge({ x: e.clientX - rect.left, y: e.clientY - rect.top, color: hex })
-    setTimeout(() => setPickerBadge(null), 2000)
+    setPickerBadge({ x: pt.x * canvas.offsetWidth, y: pt.y * canvas.offsetHeight, color: hex })
+    clearTimeout(pickerTimerRef.current)
+    pickerTimerRef.current = setTimeout(() => setPickerBadge(null), 2000)
   }, [canvasRef, onApplyChange])
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      if (editingTextId) setEditingTextId(null)
+  const updateDragged = useCallback((d: DragState, change: { x: number; y: number } | { size: number }) => {
+    const options = { coalesce: `drag-${gestureRef.current}` }
+    onApplyChange?.((s) => {
+      if (d.type === 'text') {
+        const patch = 'size' in change ? { fontSize: Math.round(clamp(change.size, 12, 200)) } : change
+        return { ...s, textOverlays: s.textOverlays.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
+      }
+      if (d.type === 'shape') {
+        const patch = 'size' in change ? { size: Math.round(clamp(change.size, 10, 300)) } : change
+        return { ...s, shapeOverlays: s.shapeOverlays.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
+      }
+      const patch = 'size' in change ? { scale: clamp(change.size, 0.2, 4) } : { manualX: change.x, manualY: change.y }
+      return { ...s, faceStickers: s.faceStickers.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
+    }, options)
+  }, [onApplyChange])
 
-      if (drawingMode === 'picker') {
-        handlePickColor(e)
-        return
-      }
-      if (drawingMode === 'wand') {
-        const pt = getCanvasPoint(e)
-        if (!pt) return
-        selectWithWand(pt)
-        return
-      }
-      if (drawingMode === 'heal') {
-        const pt = getCanvasPoint(e)
-        if (!pt) return
+  const sizeOfDragged = (d: DragState): number => {
+    if (d.type === 'text') return textOverlays.find((o) => o.id === d.id)?.fontSize ?? 32
+    if (d.type === 'shape') return shapeOverlays.find((o) => o.id === d.id)?.size ?? 40
+    return faceStickers.find((o) => o.id === d.id)?.scale ?? 1
+  }
 
-        if (!healSource) {
-          onApplyChange?.((s) => ({ ...s, healSource: pt }))
-          return
-        }
+  const finishStroke = useCallback(() => {
+    const stroke = currentStrokeRef.current
+    if (!stroke) return
+    currentStrokeRef.current = null
+    onApplyChange?.((s) => ({ ...s, brushStrokes: [...(s.brushStrokes || []), stroke] }))
+  }, [onApplyChange])
 
-        startHeal(pt)
-        return
-      }
-      if (drawingMode) {
-        const pt = getCanvasPoint(e)
-        if (!pt) return
-        setIsDrawing(true)
-        currentStrokeRef.current = {
-          points: [pt],
-          color: drawingMode === 'eraser' ? '#000000' : brushColor,
-          size: brushSize,
-          opacity: brushOpacity,
-          tool: drawingMode,
-        }
-        return
-      }
+  const handlePress = (at: CanvasPoint, isTouch: boolean): boolean => {
+    const pt = toCanvas(at)
+    if (!pt) return false
 
-      const pt = getCanvasPoint(e)
-      if (!pt) return
-      const hit = hitTestOverlay(pt)
-      if (hit) {
-        e.preventDefault()
-        draggingRef.current = hit
-        dragMovedRef.current = false
-      }
-    },
-    [drawingMode, brushColor, brushSize, brushOpacity, getCanvasPoint, healSource, onApplyChange, startHeal, selectWithWand, handlePickColor, hitTestOverlay, editingTextId],
-  )
-
-  const handleMouseMove = useCallback(
-    (e: MouseEvent) => {
-      if (drawingMode === 'heal') {
-        const pt = getCanvasPoint(e)
-        if (pt) setHealCursor(pt)
-
-        if (liveHealRef.current) {
-          if (pt) continueHeal(pt)
-          return
-        }
-      }
-      if (isDrawing && currentStrokeRef.current) {
-        const pt = getCanvasPoint(e)
-        if (!pt) return
-        currentStrokeRef.current = {
-          ...currentStrokeRef.current,
-          points: [...currentStrokeRef.current.points, pt],
-        }
-        throttledDraw()
-        return
-      }
-
-      if (draggingRef.current && onApplyChange) {
-        dragMovedRef.current = true
-        const pt = getCanvasPoint(e)
-        if (!pt) return
-        const d = draggingRef.current
-        const newX = Math.max(0, Math.min(1, pt.x - d.offsetX))
-        const newY = Math.max(0, Math.min(1, pt.y - d.offsetY))
-        if (d.type === 'text') {
-          onApplyChange((s) => ({
-            ...s,
-            textOverlays: (s.textOverlays || []).map((item) =>
-              item.id === d.id ? { ...item, x: newX, y: newY } : item
-            ),
-          }), { coalesce: `drag-${gestureRef.current}` })
-        } else if (d.type === 'face-sticker') {
-          onApplyChange((s) => ({
-            ...s,
-            faceStickers: (s.faceStickers || []).map((item) =>
-              item.id === d.id ? { ...item, manualX: newX, manualY: newY } : item
-            ),
-          }), { coalesce: `drag-${gestureRef.current}` })
-        } else {
-          onApplyChange((s) => ({
-            ...s,
-            shapeOverlays: (s.shapeOverlays || []).map((item) =>
-              item.id === d.id ? { ...item, x: newX, y: newY } : item
-            ),
-          }), { coalesce: `drag-${gestureRef.current}` })
-        }
-      }
-    },
-    [isDrawing, getCanvasPoint, throttledDraw, drawingMode, continueHeal, onApplyChange],
-  )
-
-  const handleMouseUp = useCallback(() => {
-    if (draggingRef.current) {
-      const d = draggingRef.current
-      const wasTap = !dragMovedRef.current
-      draggingRef.current = null
-      if (wasTap && d.type === 'text') {
-        setEditingTextId(String(d.id))
-      }
-      return
+    const tap = drawingMode === 'picker' ? () => pickColor(pt)
+      : drawingMode === 'wand' ? () => selectWithWand(pt)
+        : drawingMode === 'heal' && !healSource ? () => onApplyChange?.((s) => ({ ...s, healSource: pt }))
+          : null
+    if (tap) {
+      // A finger may still turn out to be the first of a pinch
+      if (isTouch) pendingTapRef.current = tap
+      else tap()
+      return true
     }
-    if (liveHealRef.current) {
-      finishHeal()
-      return
+    if (drawingMode === 'heal') {
+      setHealCursor(pt)
+      startHeal(pt)
+      return true
     }
-    if (isDrawing && currentStrokeRef.current && onApplyChange) {
-      const finishedStroke = currentStrokeRef.current
-      currentStrokeRef.current = null
-      setIsDrawing(false)
-      onApplyChange((s) => ({
-        ...s,
-        brushStrokes: [...(s.brushStrokes || []), finishedStroke],
-      }))
-      return
-    }
-  }, [isDrawing, onApplyChange, finishHeal])
-
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 1 && drawingMode) {
-      e.preventDefault()
-      const touch = e.touches[0]
-      const pt = getCanvasPointFromTouch(touch)
-      if (!pt) return
-
-      if (drawingMode === 'picker') {
-        const canvas = canvasRef.current
-        if (!canvas) return
-        const rect = canvas.getBoundingClientRect()
-        const dpr = window.devicePixelRatio || 1
-        const cx = Math.round((touch.clientX - rect.left) * dpr * (canvas.width / (rect.width * dpr)))
-        const cy = Math.round((touch.clientY - rect.top) * dpr * (canvas.height / (rect.height * dpr)))
-        const ctx = canvas.getContext('2d')!
-        const pixel = ctx.getImageData(cx, cy, 1, 1).data
-        const hex = '#' + [pixel[0], pixel[1], pixel[2]].map(c => c.toString(16).padStart(2, '0')).join('')
-        navigator.clipboard?.writeText(hex).catch(() => {})
-        onApplyChange?.((s) => ({ ...s, pickedColor: hex }))
-        setPickerBadge({ x: touch.clientX - rect.left, y: touch.clientY - rect.top, color: hex })
-        setTimeout(() => setPickerBadge(null), 2000)
-        return
-      }
-
-      if (drawingMode === 'wand') {
-        selectWithWand(pt)
-        return
-      }
-
-      if (drawingMode === 'heal') {
-        setHealCursor(pt)
-        if (!healSource) {
-          onApplyChange?.((s) => ({ ...s, healSource: pt }))
-          return
-        }
-        startHeal(pt)
-        return
-      }
-
-      setIsDrawing(true)
+    if (drawingMode) {
       currentStrokeRef.current = {
         points: [pt],
         color: drawingMode === 'eraser' ? '#000000' : brushColor,
@@ -725,219 +587,111 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         opacity: brushOpacity,
         tool: drawingMode,
       }
-    } else if (e.touches.length === 1 && !drawingMode) {
-      const now = Date.now()
-      if (now - lastTapRef.current < 300 && onZoomPanChange) {
-        lastTapRef.current = 0
-        e.preventDefault()
-        onZoomPanChange({ zoom: 1, panX: 0, panY: 0 })
-        return
-      }
-      lastTapRef.current = now
-
-      const touch = e.touches[0]
-      const pt = getCanvasPointFromTouch(touch)
-      if (!pt) return
-      const hit = hitTestOverlay(pt)
-      if (hit) {
-        e.preventDefault()
-        draggingRef.current = hit
-        dragMovedRef.current = false
-      }
-    } else if (e.touches.length === 2) {
-      e.preventDefault()
-      const dx = e.touches[0].clientX - e.touches[1].clientX
-      const dy = e.touches[0].clientY - e.touches[1].clientY
-      const dist = Math.sqrt(dx * dx + dy * dy)
-
-      if (draggingRef.current) {
-        const d = draggingRef.current
-        const key = d.type === 'text' ? 'textOverlays' : 'shapeOverlays'
-        const sizeKey = d.type === 'text' ? 'fontSize' : 'size'
-        const items = d.type === 'text' ? textOverlays : shapeOverlays
-        const item = items?.find((o) => o.id === d.id)
-        d.resizing = true
-        d.initDist = dist
-        d.initSize = (item ? (item as unknown as Record<string, number>)[sizeKey] : undefined) ?? (d.type === 'text' ? 32 : 40)
-        d.sizeKey = sizeKey
-        d.stateKey = key
-        return
-      }
-
-      setIsDrawing(false)
-      currentStrokeRef.current = null
-      liveHealRef.current = null
-      touchRef.current.lastDistance = dist
-      touchRef.current.startPanX = panX
-      touchRef.current.startPanY = panY
+      throttledDraw()
+      return true
     }
-  }, [drawingMode, brushColor, brushSize, brushOpacity, panX, panY, getCanvasPointFromTouch, healSource, onApplyChange, canvasRef, startHeal, selectWithWand, hitTestOverlay, textOverlays, shapeOverlays, onZoomPanChange])
+    const hit = hitTestOverlay(pt)
+    if (!hit) return false
+    draggingRef.current = { ...hit, moved: false, start: at, isTouch, initSize: 0 }
+    return true
+  }
 
-  const handleTouchMove = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 1 && liveHealRef.current) {
-      e.preventDefault()
-      const touch = e.touches[0]
-      const pt = getCanvasPointFromTouch(touch)
-      if (!pt) return
+  const handleDrag = (at: CanvasPoint): void => {
+    const pt = toCanvas(at)
+    if (!pt) return
+    if (liveHealRef.current) {
       setHealCursor(pt)
       continueHeal(pt)
-    } else if (e.touches.length === 1 && isDrawing && currentStrokeRef.current) {
-      e.preventDefault()
-      const touch = e.touches[0]
-      const pt = getCanvasPointFromTouch(touch)
-      if (!pt) return
+    } else if (currentStrokeRef.current) {
       currentStrokeRef.current = {
         ...currentStrokeRef.current,
         points: [...currentStrokeRef.current.points, pt],
       }
       throttledDraw()
-    } else if (e.touches.length === 1 && draggingRef.current && onApplyChange) {
-      e.preventDefault()
-      dragMovedRef.current = true
-      const touch = e.touches[0]
-      const pt = getCanvasPointFromTouch(touch)
-      if (!pt) return
+    } else if (draggingRef.current) {
       const d = draggingRef.current
-      const newX = Math.max(0, Math.min(1, pt.x - d.offsetX))
-      const newY = Math.max(0, Math.min(1, pt.y - d.offsetY))
-      if (d.type === 'text') {
-        onApplyChange((s) => ({
-          ...s,
-          textOverlays: (s.textOverlays || []).map((item) =>
-            item.id === d.id ? { ...item, x: newX, y: newY } : item
-          ),
-        }), { coalesce: `drag-${gestureRef.current}` })
-      } else if (d.type === 'face-sticker') {
-        onApplyChange((s) => ({
-          ...s,
-          faceStickers: (s.faceStickers || []).map((item) =>
-            item.id === d.id ? { ...item, manualX: newX, manualY: newY } : item
-          ),
-        }), { coalesce: `drag-${gestureRef.current}` })
-      } else {
-        onApplyChange((s) => ({
-          ...s,
-          shapeOverlays: (s.shapeOverlays || []).map((item) =>
-            item.id === d.id ? { ...item, x: newX, y: newY } : item
-          ),
-        }), { coalesce: `drag-${gestureRef.current}` })
-      }
-    } else if (e.touches.length === 2 && draggingRef.current?.resizing && onApplyChange) {
-      e.preventDefault()
-      const dx = e.touches[0].clientX - e.touches[1].clientX
-      const dy = e.touches[0].clientY - e.touches[1].clientY
-      const dist = Math.sqrt(dx * dx + dy * dy)
-      const d = draggingRef.current
-      if (d.initDist && d.initDist > 0) {
-        const scale = dist / d.initDist
-        const minSize = d.type === 'text' ? 12 : 10
-        const maxSize = d.type === 'text' ? 200 : 300
-        const newSize = Math.round(Math.max(minSize, Math.min(maxSize, (d.initSize ?? 40) * scale)))
-        if (d.type === 'text') {
-          onApplyChange((s) => ({
-            ...s,
-            textOverlays: (s.textOverlays || []).map((item) =>
-              item.id === d.id ? { ...item, fontSize: newSize } : item
-            ),
-          }), { coalesce: `drag-${gestureRef.current}` })
-        } else {
-          onApplyChange((s) => ({
-            ...s,
-            shapeOverlays: (s.shapeOverlays || []).map((item) =>
-              item.id === d.id ? { ...item, size: newSize } : item
-            ),
-          }), { coalesce: `drag-${gestureRef.current}` })
-        }
-      }
-    } else if (e.touches.length === 2 && onZoomPanChange) {
-      e.preventDefault()
-      const dx = e.touches[0].clientX - e.touches[1].clientX
-      const dy = e.touches[0].clientY - e.touches[1].clientY
-      const distance = Math.sqrt(dx * dx + dy * dy)
-      const prev = touchRef.current.lastDistance
-      if (prev > 0) {
-        const scale = distance / prev
-        const newZoom = Math.max(0.5, Math.min(4, zoom * scale))
-        onZoomPanChange({ zoom: newZoom, panX, panY })
-      }
-      touchRef.current.lastDistance = distance
+      if (!d.moved && Math.hypot(at.x - d.start.x, at.y - d.start.y) < (d.isTouch ? 8 : 3)) return
+      d.moved = true
+      updateDragged(d, { x: clamp(pt.x - d.offsetX, 0, 1), y: clamp(pt.y - d.offsetY, 0, 1) })
     }
-  }, [isDrawing, zoom, panX, panY, onZoomPanChange, getCanvasPointFromTouch, throttledDraw, continueHeal, onApplyChange])
+  }
 
-  const handleTouchEnd = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 0) {
-      if (draggingRef.current) {
-        const d = draggingRef.current
-        const wasTap = !dragMovedRef.current
-        draggingRef.current = null
-        if (wasTap && d.type === 'text') {
-          setEditingTextId(String(d.id))
-        }
-        return
-      }
-      if (liveHealRef.current) {
-        finishHeal()
-        return
-      }
-      if (isDrawing && currentStrokeRef.current && onApplyChange) {
-        const finishedStroke = currentStrokeRef.current
-        currentStrokeRef.current = null
-        setIsDrawing(false)
-        onApplyChange((s) => ({
-          ...s,
-          brushStrokes: [...(s.brushStrokes || []), finishedStroke],
-        }))
-        return
-      }
-      touchRef.current.lastDistance = 0
-    } else if (e.touches.length === 1) {
-      touchRef.current.lastDistance = 0
+  const handleRelease = (cancelled: boolean): void => {
+    const tap = pendingTapRef.current
+    pendingTapRef.current = null
+    if (tap && !cancelled) tap()
+    const d = draggingRef.current
+    draggingRef.current = null
+    if (d?.type === 'text' && !d.moved && !cancelled) setEditingTextId(String(d.id))
+    // A stroke the system interrupts is kept: undo removes it, but nothing could bring it back
+    finishHeal()
+    finishStroke()
+  }
+
+  const handlePinchStart = (heldMs: number): boolean => {
+    pendingTapRef.current = null
+    const d = draggingRef.current
+    if (d) {
+      d.moved = true
+      d.initSize = sizeOfDragged(d)
+      return true
     }
-  }, [isDrawing, onApplyChange, finishHeal])
-
-  const handleContainerMouseMove = useCallback((e: React.MouseEvent) => {
-    if (drawingMode === 'heal' && !isDrawing) {
-      const pt = getCanvasPoint(e)
-      if (pt) setHealCursor(pt)
+    if (heldMs < ACCIDENTAL_STROKE_MS) {
+      currentStrokeRef.current = null
+      liveHealRef.current = null
       throttledDraw()
+    } else {
+      finishHeal()
+      finishStroke()
     }
-  }, [drawingMode, isDrawing, getCanvasPoint, throttledDraw])
+    return false
+  }
 
-  const handleMouseLeave = useCallback(() => {
-    if (drawingMode === 'heal') {
-      setHealCursor(null)
-      throttledDraw()
-    }
-  }, [drawingMode, throttledDraw])
+  const { zoomBy, fit, panState, pointerProps } = useCanvasGestures(containerRef, photoRef, {
+    onPress: handlePress,
+    onDrag: handleDrag,
+    onRelease: handleRelease,
+    onPinchStart: handlePinchStart,
+    onPinch: (scale) => {
+      if (draggingRef.current) updateDragged(draggingRef.current, { size: draggingRef.current.initSize * scale })
+    },
+    onChangeView: (change) => onApplyChange?.((s) => ({ ...s, ...change({ zoom: s.zoom, panX: s.panX, panY: s.panY }) })),
+  })
 
-  useEffect(() => {
-    window.addEventListener('mousemove', handleMouseMove)
-    window.addEventListener('mouseup', handleMouseUp)
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove)
-      window.removeEventListener('mouseup', handleMouseUp)
-    }
-  }, [handleMouseMove, handleMouseUp])
+  const handlePointerDownCapture = (e: React.PointerEvent<HTMLDivElement>): void => {
+    // Everything done until all fingers are up is one undo step
+    if (e.isPrimary) gestureRef.current++
+    pointerProps.onPointerDownCapture(e)
+  }
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    pointerProps.onPointerMove(e)
+    if (drawingMode === 'heal' && !liveHealRef.current && e.pointerType !== 'touch') setHealCursor(toCanvas({ x: e.clientX, y: e.clientY }))
+  }
+
+  const handlePointerLeave = (): void => {
+    pointerProps.onPointerLeave()
+    if (drawingMode === 'heal') setHealCursor(null)
+  }
+
+  const cursor = panState === 'moving' ? 'grabbing'
+    : panState === 'ready' ? 'grab'
+      : drawingMode === 'heal' && healSource ? 'cell'
+        : drawingMode ? 'crosshair'
+          : zoom > 1 ? 'grab' : 'default'
 
   return (
     <div
       ref={containerRef}
-      className="min-w-0 flex-1 min-h-0 relative bg-zinc-900/50 lg:rounded-xl p-2 pb-[72px] lg:p-4 lg:pb-4 overflow-hidden flex items-center justify-center touch-none"
-      onWheel={handleWheel}
-      onPointerDownCapture={() => { gestureRef.current++ }}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleContainerMouseMove}
-      onMouseLeave={handleMouseLeave}
+      className="min-w-0 flex-1 min-h-0 relative bg-zinc-900/50 lg:rounded-xl p-2 pb-[72px] lg:p-4 lg:pb-4 overflow-hidden flex items-center justify-center touch-none select-none"
+      {...pointerProps}
+      onPointerDownCapture={handlePointerDownCapture}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
       onDoubleClick={(e: React.MouseEvent) => {
-        if (!drawingMode && onZoomPanChange) {
-          e.preventDefault()
-          onZoomPanChange({ zoom: 1, panX: 0, panY: 0 })
-        }
+        if (!drawingMode && !(e.target as Element).closest('button, input')) fit()
       }}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      style={{ cursor: drawingMode === 'picker' || drawingMode === 'wand' ? 'crosshair' : drawingMode === 'heal' ? (healSource ? 'cell' : 'crosshair') : drawingMode ? 'crosshair' : 'default' }}
+      style={{ cursor }}
     >
       {previewFailed && (
         <p role="alert" className="absolute top-2 z-20 px-3 py-1.5 bg-red-900/90 text-red-100 text-xs rounded-lg">
@@ -954,6 +708,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         </div>
       )}
       <div
+        ref={photoRef}
         className="relative"
         style={{
           transform: `scale(${zoom}) translate(${panX}px, ${panY}px)`,
@@ -1023,6 +778,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
           cropRatio={cropRatio}
         />
       </div>
+      <ZoomControls view={{ zoom, panX, panY }} onZoom={(factor) => zoomBy(factor, null)} onFit={fit} />
     </div>
   )
 }

@@ -317,6 +317,8 @@ function traceStroke(ctx: CanvasRenderingContext2D, stroke: BrushStroke, w: numb
   ctx.beginPath()
   ctx.moveTo(stroke.points[0].x * w, stroke.points[0].y * h)
   for (let i = 1; i < stroke.points.length; i++) ctx.lineTo(stroke.points[i].x * w, stroke.points[i].y * h)
+  // A click makes a dot; a line needs some length to be drawn at all
+  if (stroke.points.length === 1) ctx.lineTo(stroke.points[0].x * w + 0.01, stroke.points[0].y * h)
   ctx.stroke()
 }
 
@@ -353,7 +355,7 @@ function drawBlurStroke(ctx: CanvasRenderingContext2D, stroke: BrushStroke, w: n
 
 export function drawBrushStrokes(ctx: CanvasRenderingContext2D, strokes: BrushStroke[], w: number, h: number, pixelRatio: number): void {
   strokes.forEach((stroke) => {
-    if (!stroke.points || stroke.points.length < 2) return
+    if (!stroke.points?.length) return
     if (stroke.tool === 'blur') {
       drawBlurStroke(ctx, stroke, w, h, pixelRatio)
       return
