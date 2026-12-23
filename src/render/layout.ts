@@ -70,8 +70,14 @@ export function computeLayout(source: Size, edits: GeometryEdits, viewport: Size
       h: customCrop.h * source.h,
     }
   } else {
-    const r = getCropRegion(source.w, source.h, cropRatio)
-    crop = { x: r.sx, y: r.sy, w: r.sw, h: r.sh }
+    // The ratio is meant for the finished photo, so a photo on its side is cropped the other way round
+    if (Math.round(rotation / 90) % 2 !== 0) {
+      const r = getCropRegion(source.h, source.w, cropRatio)
+      crop = { x: r.sy, y: r.sx, w: r.sh, h: r.sw }
+    } else {
+      const r = getCropRegion(source.w, source.h, cropRatio)
+      crop = { x: r.sx, y: r.sy, w: r.sw, h: r.sh }
+    }
   }
 
   const cos = Math.abs(Math.cos(rad(rotation)))
@@ -103,6 +109,28 @@ export function sourceToLayout(layout: Layout, edits: GeometryEdits): Matrix {
   if (p.vertical) m = multiply(m, [1, Math.tan(rad(p.vertical)), 0, 1, 0, 0])
   m = multiply(m, [layout.scale * (flipH ? -1 : 1), 0, 0, layout.scale * (flipV ? -1 : 1), 0, 0])
   return multiply(m, [1, 0, 0, 1, -layout.crop.w / 2 - layout.crop.x, -layout.crop.h / 2 - layout.crop.y])
+}
+
+/** Smallest upright box around `box` after `m`. Exact for turns by right angles and flips. */
+export function mapBox(m: Matrix, box: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  const a = transformPoint(m, { x: box.x, y: box.y })
+  const b = transformPoint(m, { x: box.x + box.w, y: box.y + box.h })
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) }
+}
+
+const NO_CROP = { cropRatio: 'original', customCrop: null, perspective: { horizontal: 0, vertical: 0, rotation: 0 } } as const
+
+/** The edits as shown while the crop frame is being placed: the whole photo, only turned and flipped */
+export function withoutCrop<T extends GeometryEdits>(edits: T): T {
+  return { ...edits, ...NO_CROP }
+}
+
+/** Crop position (fractions of the source photo) → position on the whole photo as it is turned and flipped */
+export function cropToScreen(edits: GeometryEdits): Matrix {
+  const unit = { w: 1, h: 1 }
+  const turned = withoutCrop(edits)
+  // For a unit square, layout size and turns keep fractions as they are
+  return sourceToLayout(computeLayout(unit, turned, { w: 100, h: 100 }), turned)
 }
 
 export interface OutputSize {

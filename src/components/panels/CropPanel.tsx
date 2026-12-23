@@ -7,6 +7,8 @@ import type { PanelProps } from './types'
 import type { PanelState } from './usePanelState'
 
 const FULL_CROP = { x: 0, y: 0, w: 1, h: 1 }
+/** Shows the crop frame, with all of it in view */
+const CROP_VIEW = { drawingMode: 'crop', zoom: 1, panX: 0, panY: 0 } as const
 
 interface CropPanelProps extends PanelProps {
   portraitCrop: PanelState['portraitCrop']
@@ -17,6 +19,15 @@ interface CropPanelProps extends PanelProps {
 
 export function CropPanel({ editState, applyChange, applyNestedSliderChange, portraitCrop, hasImage, compact, children }: CropPanelProps) {
   const { cropRatio, customCrop } = editState
+  const cropping = editState.drawingMode === 'crop'
+
+  const chooseRatio = (ratio: string): void => applyChange((s) => ({
+    ...s,
+    cropRatio: ratio,
+    // Going free-form keeps a frame that was already placed
+    customCrop: ratio === 'custom' ? s.customCrop ?? FULL_CROP : null,
+    ...(ratio === 'original' ? { drawingMode: null } : CROP_VIEW),
+  }))
 
   return (
     <>
@@ -27,7 +38,7 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
             active={cropRatio === r}
             compact={compact}
             className="py-2 px-3 text-xs rounded-lg"
-            onClick={() => applyChange({ cropRatio: r, customCrop: r === 'custom' ? FULL_CROP : null })}
+            onClick={() => chooseRatio(r)}
           >
             {CROP_RATIO_LABELS[r] ?? r}
           </OptionButton>
@@ -66,15 +77,23 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
       {children}
       {cropRatio !== 'original' && (
         <button
-          onClick={() => applyChange({ cropRatio: 'original', customCrop: null })}
-          className={`w-full ${compact ? 'mt-2' : 'mt-4'} ${actionClass(compact)}`}
+          onClick={() => applyChange(cropping ? { drawingMode: null } : CROP_VIEW)}
+          className={`w-full rounded-lg py-2 bg-indigo-500 hover:bg-indigo-400 text-zinc-900 font-medium transition-colors ${compact ? 'mt-2 text-xs' : 'mt-4 text-sm'}`}
+        >
+          {cropping ? 'Done cropping' : 'Adjust Crop'}
+        </button>
+      )}
+      {cropRatio !== 'original' && (
+        <button
+          onClick={() => chooseRatio('original')}
+          className={`w-full mt-2 ${actionClass(compact)}`}
         >
           Reset Crop
         </button>
       )}
       {!compact && cropRatio !== 'original' && (
         <p className="mt-3 text-xs text-zinc-500">
-          Drag the crop handles on the image to adjust. The crop is applied live to the canvas and will be included when you download or share.
+          {cropping ? 'Drag the frame on the photo, then choose Done.' : 'The photo is cropped in the preview and in what you download or share.'}
         </p>
       )}
     </>

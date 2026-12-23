@@ -205,7 +205,7 @@ export interface EditState {
   customCrop: { x: number; y: number; w: number; h: number } | null
   perspective: Perspective
   brushStrokes: BrushStroke[]
-  drawingMode: 'brush' | 'eraser' | 'heal' | 'wand' | 'blur' | 'picker' | null
+  drawingMode: 'brush' | 'eraser' | 'heal' | 'wand' | 'blur' | 'picker' | 'crop' | null
   selectionMask: ArrayBuffer | null
   /** Pixel dimensions of selectionMask */
   selectionSize: { w: number; h: number } | null

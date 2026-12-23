@@ -1,5 +1,4 @@
 import { useRef, useCallback, useEffect, useState, useMemo, useImperativeHandle } from 'react'
-import { getCropRegion } from '../utils/cropUtils'
 import { CropOverlay } from './CropOverlay'
 import { ZoomControls } from './ZoomControls'
 import { useCanvasGestures } from '../hooks/useCanvasGestures'
@@ -7,7 +6,7 @@ import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
 import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, invalidateFaceCache, runBeautyPipeline } from '../utils/beautyPipeline'
-import { invert, transformPoint, type OutputSize, type Size } from '../render/layout'
+import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
@@ -170,33 +169,42 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   }, [viewportRef])
 
   const {
-    cropRatio, customCrop, textOverlays, shapeOverlays, layerVisibility,
-    drawingMode, brushColor, brushSize, brushOpacity, healSource,
+    cropRatio, textOverlays, shapeOverlays, layerVisibility,
+    drawingMode: mode, brushColor, brushSize, brushOpacity, healSource,
     selectionMask, selectionSize, wandTolerance, resize, retouch,
     beauty, faceReshape, makeup, emotion, ageTransform, faceStickers,
   } = editState
 
-  const cropActive = cropRatio !== 'original'
+  /** The whole photo is shown with the crop frame over it; otherwise the finished crop is */
+  const cropping = mode === 'crop' && cropRatio !== 'original'
+  const drawingMode = mode === 'crop' ? null : mode
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null)
 
+  const cropMatrix = useMemo(() => cropToScreen(editState), [editState])
   const cropOverlayRegion = useMemo(() => {
-    if (!cropActive) return null
-    if (customCrop && customCrop.w > 0 && customCrop.h > 0) {
-      return { x: customCrop.x, y: customCrop.y, w: customCrop.w, h: customCrop.h }
-    }
-    if (!imageDims) return null
-    const { sx, sy, sw, sh } = getCropRegion(imageDims.w, imageDims.h, cropRatio)
-    return { x: sx / imageDims.w, y: sy / imageDims.h, w: sw / imageDims.w, h: sh / imageDims.h }
-  }, [cropActive, cropRatio, customCrop, imageDims])
+    if (!cropping || !imageDims || !containerSize) return null
+    const { crop } = computeLayout(imageDims, editState, containerSize)
+    return mapBox(cropMatrix, { x: crop.x / imageDims.w, y: crop.y / imageDims.h, w: crop.w / imageDims.w, h: crop.h / imageDims.h })
+  }, [cropping, imageDims, containerSize, editState, cropMatrix])
 
   const handleCropChange = useCallback((region: { x: number; y: number; w: number; h: number }) => {
     if (!onApplyChange) return
     onApplyChange((s) => ({
       ...s,
-      customCrop: region,
+      customCrop: mapBox(invert(cropMatrix), region),
       cropRatio: s.cropRatio === 'original' ? 'custom' : s.cropRatio,
     }), { coalesce: `crop-${gestureRef.current}` })
-  }, [onApplyChange])
+  }, [onApplyChange, cropMatrix])
+
+  // Text, stickers and effects are hidden behind the crop frame, so adding one ends cropping
+  const onTop = [textOverlays, shapeOverlays, faceStickers, editState.masks, editState.frame, editState.mirrorEffect,
+    editState.dateStamp, editState.effectOverlay, editState.lightLeak, editState.colorSplash]
+  const onTopRef = useRef<unknown[]>(onTop)
+  useEffect(() => {
+    const changed = onTop.some((v, k) => v !== onTopRef.current[k])
+    onTopRef.current = onTop
+    if (cropping && changed) onApplyChange?.((s) => ({ ...s, drawingMode: null }))
+  })
 
   const beautyResultRef = useRef<HTMLCanvasElement | null>(null)
   const beautyRunIdRef = useRef<number>(0)
@@ -218,13 +226,14 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const dpr = window.devicePixelRatio || 1
     const live = liveHealRef.current
     const photo = live ? live.session.canvas : getRetouchedSource(img, retouch)
-    const geometry = computeGeometry(sourceSize(img), editState, containerSize)
+    const shown = cropping ? withoutCrop(editState) : editState
+    const geometry = computeGeometry(sourceSize(img), shown, containerSize)
     geometryRef.current = geometry
     const { layout } = geometry
 
     const key: unknown[] = [
       img.src, photo, live?.op.points.length ?? 0, beautyResultRef.current, dpr, containerSize,
-      ...BASE_EDIT_KEYS.map((k) => editState[k]),
+      ...BASE_EDIT_KEYS.map((k) => shown[k]),
     ]
     const cached = baseRef.current
     if (!cached || key.some((v, i) => v !== cached.key[i])) {
@@ -232,7 +241,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       baseRef.current = base
       let drawn = true
       try {
-        renderBase(base.canvas, photo, beautyResultRef.current, geometry, editState, dpr)
+        renderBase(base.canvas, photo, beautyResultRef.current, geometry, shown, dpr)
         failuresRef.current = 0
         setPreviewFailed(false)
       } catch (err) {
@@ -266,13 +275,14 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     canvas.width = base.width
     canvas.height = base.height
     // The Resize tool only changes the proportions here; exports use the exact size.
-    const resized = resize && resize.width > 0 && resize.height > 0
+    const resized = !cropping && resize && resize.width > 0 && resize.height > 0
     const fit = resized ? Math.min(layout.width / resize.width, layout.height / resize.height) : 1
     canvas.style.width = `${resized ? resize.width * fit : layout.width}px`
     canvas.style.height = `${resized ? resize.height * fit : layout.height}px`
 
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(base, 0, 0)
+    if (cropping) return
     const stage = makeStage(canvas, geometry, editState, faceKeypoints)
     drawPostEffects(stage)
     drawOverlays(stage, currentStrokeRef.current)
@@ -325,7 +335,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       drawSelectionOverlay(ctx, new Uint8Array(selectionMask), selectionSize.w, selectionSize.h)
       ctx.restore()
     }
-  }, [editState, retouch, resize, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource])
+  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
 
@@ -774,10 +784,19 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         <CropOverlay
           cropRegion={cropOverlayRegion!}
           onCropChange={handleCropChange}
-          isActive={cropActive && !drawingMode}
+          isActive={cropping}
           cropRatio={cropRatio}
         />
       </div>
+      {cropping && (
+        <button
+          type="button"
+          onClick={() => onApplyChange?.((s) => ({ ...s, drawingMode: null }))}
+          className="absolute z-20 top-2 left-1/2 -translate-x-1/2 px-4 py-2 text-xs font-medium rounded-lg bg-indigo-500 hover:bg-indigo-400 text-zinc-900 shadow-lg transition-colors"
+        >
+          Done cropping
+        </button>
+      )}
       <ZoomControls view={{ zoom, panX, panY }} onZoom={(factor) => zoomBy(factor, null)} onFit={fit} />
     </div>
   )

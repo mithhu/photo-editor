@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  computeLayout, computeOutputSize, invert, multiply, sourceToLayout, transformPoint,
+  computeLayout, computeOutputSize, cropToScreen, invert, mapBox, multiply, sourceToLayout, transformPoint,
   VIEWPORT_MARGIN, type GeometryEdits, type RenderLimits, type Size,
 } from './layout'
 
@@ -179,6 +179,32 @@ describe('computeOutputSize', () => {
       expect(out.limited).toBe(true)
       expect(out.width * out.height).toBeLessThanOrEqual(maxPixels)
       expect(Math.round(wide.width * out.pixelRatio) * Math.round(wide.height * out.pixelRatio)).toBeLessThanOrEqual(maxPixels)
+    }
+  })
+})
+
+describe('cropping a turned photo', () => {
+  const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.4 }
+  const source = { w: 3000, h: 2000 }
+
+  it('gives the ratio that was asked for', () => {
+    for (const rotation of [0, 90, 180, 270]) {
+      const { width, height } = computeLayout(source, edits({ rotation, cropRatio: '16:9' }), { w: 1e6, h: 1e6 })
+      expect(width / height).toBeCloseTo(16 / 9)
+    }
+  })
+
+  it('maps the crop to the screen and back', () => {
+    const quarter = mapBox(cropToScreen(edits({ rotation: 90 })), box)
+    expect(quarter.x).toBeCloseTo(1 - 0.2 - 0.4)
+    expect(quarter.y).toBeCloseTo(0.1)
+    expect(quarter.w).toBeCloseTo(0.4)
+    for (const rotation of [0, 90, 180, 270]) {
+      for (const flipH of [true, false]) {
+        const m = cropToScreen(edits({ rotation, flipH, flipV: true, cropRatio: '1:1' }))
+        const back = mapBox(invert(m), mapBox(m, box))
+        for (const key of ['x', 'y', 'w', 'h'] as const) expect(back[key]).toBeCloseTo(box[key])
+      }
     }
   })
 })

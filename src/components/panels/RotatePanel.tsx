@@ -2,7 +2,9 @@ import { optionClass } from './panelUtils'
 import type { PanelProps } from './types'
 
 export function RotatePanel({ editState, applyChange, compact }: PanelProps) {
-  const { flipH, flipV } = editState
+  // Flips are stored for the upright photo; on its side, left-right on screen is its top-bottom
+  const sideways = Math.round(editState.rotation / 90) % 2 !== 0
+  const [across, down] = sideways ? (['flipV', 'flipH'] as const) : (['flipH', 'flipV'] as const)
   const rotate = (degrees: number) => applyChange((s) => ({ ...s, rotation: (s.rotation + degrees + 360) % 360 }))
   const buttonClass = `py-2 rounded-lg ${compact ? 'text-sm' : 'transition-colors'}`
 
@@ -11,14 +13,14 @@ export function RotatePanel({ editState, applyChange, compact }: PanelProps) {
       <button onClick={() => rotate(-90)} className={`${buttonClass} ${optionClass(false)}`}>↺ -90°</button>
       <button onClick={() => rotate(90)} className={`${buttonClass} ${optionClass(false)}`}>↻ 90°</button>
       <button
-        onClick={() => applyChange((s) => ({ ...s, flipH: !s.flipH }))}
-        className={`${buttonClass} ${optionClass(flipH, compact)}`}
+        onClick={() => applyChange((s) => ({ ...s, [across]: !s[across] }))}
+        className={`${buttonClass} ${optionClass(editState[across], compact)}`}
       >
         {compact ? '↔' : '↔ Flip H'}
       </button>
       <button
-        onClick={() => applyChange((s) => ({ ...s, flipV: !s.flipV }))}
-        className={`${buttonClass} ${optionClass(flipV, compact)}`}
+        onClick={() => applyChange((s) => ({ ...s, [down]: !s[down] }))}
+        className={`${buttonClass} ${optionClass(editState[down], compact)}`}
       >
         {compact ? '↕' : '↕ Flip V'}
       </button>

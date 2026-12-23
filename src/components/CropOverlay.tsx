@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
+import { moveCrop, resizeCrop } from '../utils/cropFrame'
 
-const HANDLE_SIZE = 8
-const MIN_DIMENSION = 0.05
+/** Reach of a handle; the visible square is smaller */
+const HANDLE_SIZE = 28
 
 interface HandleConfig {
   id: string
@@ -29,6 +30,7 @@ interface CropRegion {
 }
 
 interface DragState {
+  pointerId: number
   type: 'move' | 'resize'
   handle: string | null
   startX: number
@@ -63,9 +65,8 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
   const [isDragging, setIsDragging] = useState<boolean>(false)
   const [dragType, setDragType] = useState<'move' | 'resize' | null>(null)
 
-  const clamp = (v: number, lo: number = 0, hi: number = 1): number => Math.min(hi, Math.max(lo, v))
-
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>, handleId: string | null) => {
+    if (e.button !== 0) return
     e.stopPropagation()
     e.preventDefault()
     const overlay = overlayRef.current
@@ -74,6 +75,7 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
 
     const type: 'move' | 'resize' = handleId ? 'resize' : 'move'
     dragRef.current = {
+      pointerId: e.pointerId,
       type,
       handle: handleId,
       startX: e.clientX,
@@ -88,102 +90,24 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
 
   const handlePointerMove = useCallback((e: PointerEvent) => {
     const drag = dragRef.current
-    if (!drag) return
+    if (!drag || e.pointerId !== drag.pointerId) return
 
     const dx = (e.clientX - drag.startX) / drag.overlayW
     const dy = (e.clientY - drag.startY) / drag.overlayH
-    const { x, y, w, h } = drag.initialRegion
-    const aspect = getAspectRatio(cropRatio)
-
     if (drag.type === 'move') {
-      const maxX = 1 - w
-      const maxY = 1 - h
-      onCropChange({
-        x: clamp(x + dx, 0, maxX),
-        y: clamp(y + dy, 0, maxY),
-        w,
-        h,
-      })
+      onCropChange(moveCrop(drag.initialRegion, dx, dy))
       return
     }
-
-    const handle = drag.handle!
-    let nx = x, ny = y, nw = w, nh = h
-
-    const resizeFromLeft = (d: number) => {
-      const maxD = w - MIN_DIMENSION
-      const clamped = clamp(d, -x, maxD)
-      nx = x + clamped
-      nw = w - clamped
+    const { w, h } = drag.initialRegion
+    const ratio = getAspectRatio(cropRatio)
+    let shape: number | null = null
+    if (ratio) {
+      // A photo turned after cropping has its frame on its side
+      const current = (w * drag.overlayW) / (h * drag.overlayH)
+      const upright = Math.abs(Math.log(current / ratio)) <= Math.abs(Math.log(current * ratio))
+      shape = ((upright ? ratio : 1 / ratio) * drag.overlayH) / drag.overlayW
     }
-    const resizeFromRight = (d: number) => {
-      nw = clamp(w + d, MIN_DIMENSION, 1 - x)
-    }
-    const resizeFromTop = (d: number) => {
-      const maxD = h - MIN_DIMENSION
-      const clamped = clamp(d, -y, maxD)
-      ny = y + clamped
-      nh = h - clamped
-    }
-    const resizeFromBottom = (d: number) => {
-      nh = clamp(h + d, MIN_DIMENSION, 1 - y)
-    }
-
-    if (aspect) {
-      const isHorizontalEdge = handle === 'w' || handle === 'e'
-      const isVerticalEdge = handle === 'n' || handle === 's'
-
-      if (isHorizontalEdge) {
-        if (handle === 'w') resizeFromLeft(dx)
-        else resizeFromRight(dx)
-        const desiredH = (nw * drag.overlayW) / (aspect * drag.overlayH)
-        const clampedH = clamp(desiredH, MIN_DIMENSION, 1)
-        const centerY = ny + nh / 2
-        nh = clampedH
-        ny = clamp(centerY - nh / 2, 0, 1 - nh)
-      } else if (isVerticalEdge) {
-        if (handle === 'n') resizeFromTop(dy)
-        else resizeFromBottom(dy)
-        const desiredW = (nh * aspect * drag.overlayH) / drag.overlayW
-        const clampedW = clamp(desiredW, MIN_DIMENSION, 1)
-        const centerX = nx + nw / 2
-        nw = clampedW
-        nx = clamp(centerX - nw / 2, 0, 1 - nw)
-      } else {
-        const absDx = Math.abs(dx)
-        const absDy = Math.abs(dy)
-        const useWidth = absDx >= absDy
-
-        if (useWidth) {
-          if (handle.includes('w')) resizeFromLeft(dx)
-          else resizeFromRight(dx)
-          const desiredH = (nw * drag.overlayW) / (aspect * drag.overlayH)
-          nh = clamp(desiredH, MIN_DIMENSION, 1)
-          if (handle.includes('n')) {
-            ny = clamp(y + h - nh, 0, 1 - nh)
-          } else {
-            ny = clamp(y, 0, 1 - nh)
-          }
-        } else {
-          if (handle.includes('n')) resizeFromTop(dy)
-          else resizeFromBottom(dy)
-          const desiredW = (nh * aspect * drag.overlayH) / drag.overlayW
-          nw = clamp(desiredW, MIN_DIMENSION, 1)
-          if (handle.includes('w')) {
-            nx = clamp(x + w - nw, 0, 1 - nw)
-          } else {
-            nx = clamp(x, 0, 1 - nw)
-          }
-        }
-      }
-    } else {
-      if (handle.includes('w')) resizeFromLeft(dx)
-      if (handle.includes('e')) resizeFromRight(dx)
-      if (handle.includes('n')) resizeFromTop(dy)
-      if (handle.includes('s')) resizeFromBottom(dy)
-    }
-
-    onCropChange({ x: nx, y: ny, w: nw, h: nh })
+    onCropChange(resizeCrop(drag.initialRegion, drag.handle!, dx, dy, shape))
   }, [cropRatio, onCropChange])
 
   const handlePointerUp = useCallback(() => {
@@ -198,9 +122,14 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
     if (!isDragging) return
     window.addEventListener('pointermove', handlePointerMove)
     window.addEventListener('pointerup', handlePointerUp)
+    window.addEventListener('pointercancel', handlePointerUp)
+    // A second finger zooms instead
+    window.addEventListener('pointerdown', handlePointerUp, true)
     return () => {
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
+      window.removeEventListener('pointercancel', handlePointerUp)
+      window.removeEventListener('pointerdown', handlePointerUp, true)
     }
   }, [isDragging, handlePointerMove, handlePointerUp])
 
@@ -241,7 +170,7 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
         return (
           <div
             key={id}
-            className="absolute w-2 h-2 bg-white border border-zinc-800 z-20"
+            className="absolute z-20 flex items-center justify-center"
             style={{
               left: `calc(${pct(hx)} - ${HANDLE_SIZE / 2}px)`,
               top: `calc(${pct(hy)} - ${HANDLE_SIZE / 2}px)`,
@@ -250,7 +179,9 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
               cursor,
             }}
             onPointerDown={(e) => handlePointerDown(e, id)}
-          />
+          >
+            <div className="w-2.5 h-2.5 bg-white border border-zinc-800" />
+          </div>
         )
       })}
     </div>
