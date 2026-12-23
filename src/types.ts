@@ -356,18 +356,3 @@ export interface FaceKeypoint {
 export interface DetectedFace {
   keypoints: FaceKeypoint[]
 }
-
-export interface FilterPreset {
-  id: string
-  name: string
-  category?: string
-  settings: Partial<EditState>
-}
-
-export interface FramePreset {
-  id: string
-  name: string
-  type: string
-  color: string
-  width: number
-}

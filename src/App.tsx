@@ -15,7 +15,6 @@ import { useBusyAnnouncement } from './hooks/useBusyAnnouncement'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
 import { announce } from './utils/announce'
-// Imported one by one: the components index would pull every panel into the first download
 import { ImageUpload } from './components/ImageUpload'
 import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
