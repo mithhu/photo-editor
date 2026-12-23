@@ -1,45 +1,7 @@
 import React, { useCallback, useEffect } from 'react'
+import { shortcutGroups } from '../state/shortcuts'
 
-interface ShortcutEntry {
-  keys: string[]
-  description: string
-}
-
-interface ShortcutGroup {
-  title: string
-  shortcuts: ShortcutEntry[]
-}
-
-const SHORTCUT_GROUPS: ShortcutGroup[] = [
-  {
-    title: 'General',
-    shortcuts: [
-      { keys: ['Ctrl', 'Z'], description: 'Undo' },
-      { keys: ['Ctrl', 'Shift', 'Z'], description: 'Redo' },
-    ],
-  },
-  {
-    title: 'Drawing & Selection',
-    shortcuts: [
-      { keys: ['B'], description: 'Brush tool' },
-      { keys: ['E'], description: 'Eraser tool' },
-      { keys: ['H'], description: 'Heal tool' },
-      { keys: ['G'], description: 'Blur brush tool' },
-      { keys: ['W'], description: 'Magic wand tool' },
-      { keys: ['I'], description: 'Color picker tool' },
-      { keys: ['Del'], description: 'Delete selected area' },
-      { keys: ['Escape'], description: 'Exit tool / Clear selection' },
-      { keys: ['+', '−'], description: 'Brush size (increase / decrease)' },
-    ],
-  },
-  {
-    title: 'View',
-    shortcuts: [
-      { keys: ['?'], description: 'Show shortcuts' },
-      { keys: ['Dbl-click'], description: 'Reset zoom to fit' },
-    ],
-  },
-]
+const SHORTCUT_GROUPS = shortcutGroups(/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl')
 
 interface KeyBadgeProps {
   children: React.ReactNode
@@ -110,7 +72,7 @@ export function ShortcutsOverlay({ visible, onClose }: ShortcutsOverlayProps) {
               <div className="space-y-2">
                 {group.shortcuts.map(({ keys, description }) => (
                   <div
-                    key={description}
+                    key={keys.join() + description}
                     className="flex items-center justify-between gap-4 py-2 border-b border-zinc-800/60 last:border-0"
                   >
                     <div className="flex items-center gap-1.5 flex-shrink-0">
