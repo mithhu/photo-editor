@@ -1,5 +1,3 @@
-import { removeBackground as imglyRemoveBackground } from '@imgly/background-removal'
-
 interface BackgroundRemovalProgress {
   key: string
   current: number
@@ -18,6 +16,8 @@ export async function removeBackground(
   }
 
   try {
+    // Loaded on demand: a normal import puts the library in the first page load
+    const { removeBackground: imglyRemoveBackground } = await import('@imgly/background-removal')
     const blob = await imglyRemoveBackground(imageSrc, config)
     return URL.createObjectURL(blob)
   } catch (error) {
