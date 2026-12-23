@@ -10,8 +10,9 @@ Follow these conventions in all new code. Full guide: `docs/CODE_STYLE.md`
 ## Structure
 - One component per file in `src/components/`
 - Extract reusable logic into `src/hooks/`
-- Shared constants in `src/constants.js`
-- Keep `App.jsx` thin (~100 lines) — orchestration only
+- Shared constants in `src/constants.ts`
+- `App.tsx` only wires things together
+- All drawing goes in `src/render/` (see `CLAUDE.md`)
 
 ## React
 - Functional components; no class components
@@ -20,8 +21,8 @@ Follow these conventions in all new code. Full guide: `docs/CODE_STYLE.md`
 - Prefer composition over prop drilling
 
 ## Naming
-- Components: PascalCase (`EditorSidebar.jsx`)
-- Hooks: camelCase with `use` prefix (`useEditHistory.js`)
+- Components: PascalCase (`EditorSidebar.tsx`)
+- Hooks: camelCase with `use` prefix (`useEditHistory.ts`)
 - Constants: UPPER_SNAKE (`INITIAL_EDIT_STATE`, `FILTER_PRESETS`)
 
 ## Styling
@@ -32,13 +33,16 @@ Follow these conventions in all new code. Full guide: `docs/CODE_STYLE.md`
 ## File Organization
 ```
 src/
-├── components/   # UI components
+├── components/   # UI components; shared controls in panels/
 ├── hooks/        # Custom hooks
-├── constants.js  # Shared config
-└── utils/        # Pure helpers (when added)
+├── state/        # Undo history and project storage
+├── render/       # The one renderer: preview, export, batch
+├── constants.ts  # Shared config
+└── utils/        # Helpers
 ```
 
 ## When Adding Features
-1. Add constants to `constants.js` if reusable
-2. Create component in `components/` and export from `index.js`
-3. Update `docs/PROGRESS.md` and `docs/ROADMAP.md` after committing
+1. Add constants to `constants.ts` if reusable
+2. Create editor controls in `components/panels/`
+3. Run `pnpm lint`, `pnpm typecheck` and `pnpm test`
+4. Update `docs/PROGRESS.md` and `docs/ROADMAP.md` after committing

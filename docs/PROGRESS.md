@@ -19,10 +19,10 @@
 - [x] Visual crop handles — 8 drag points, rule-of-thirds grid, aspect ratio enforcement
 - [x] Rotate — ±90°
 - [x] Flip — horizontal & vertical
-- [x] Filter presets — 18 total (Clarendon, Juno, Teal & Orange, VHS, Dreamy, Y2K, etc.)
+- [x] Filter presets — 145 in 14 categories (Clarendon, Juno, Teal & Orange, VHS, Dreamy, Y2K, etc.)
 - [x] Text overlay — add text, edit content, color picker, delete; font family, size (12–120px), bold/italic, shadow, opacity, position (x/y), rotation (−180°–180°); collapsible per-item controls
 - [x] Zoom & pan — scroll to zoom, drag to pan, pinch-to-zoom on mobile
-- [x] Export — download as PNG
+- [x] Export — download as PNG (more formats in v0.5)
 - [x] Undo / Redo — history stack, ⌘Z / ⌘⇧Z
 - [x] Per-slider reset — ↺ button when value differs from default
 - [x] Keyboard shortcuts — B (brush), E (eraser), Escape (exit), [ / ] (brush size ±5)
@@ -65,7 +65,7 @@
 
 ### Smart Features (v0.7)
 - [x] Auto-enhance — one-click histogram analysis for brightness/contrast/exposure/saturation
-- [x] Project save — auto-save to localStorage every 10s, restore on reload
+- [x] Project save — auto-save in the browser, restore on reload (IndexedDB since v2.1)
 
 ### Layer Management (v0.8)
 - [x] Layer panel — unified view of text and shape layers
@@ -113,7 +113,7 @@
 ### Healing Brush (v1.5)
 - [x] Heal / clone stamp tool — set source point, drag to clone pixels with soft blending
 - [x] Visual feedback — crosshair at source, dashed circle at cursor, connecting line during drag
-- [x] Destructive apply via onImageReplace for undo support
+- [x] Stored as edits and replayed on the original photo, so strokes can be undone (since v2.1)
 - [x] Keyboard shortcut: H to toggle heal mode
 - [x] Heal button in EditorSidebar (Drawing section) and MobileBottomTray (Draw panel)
 
@@ -123,7 +123,7 @@
 - [x] Tilt-shift / focus blur — linear and radial modes with position, size, and blur controls
 - [x] Multi-pass box blur for quality (3-pass Gaussian approximation)
 - [x] Controls in EditorSidebar (Adjustments section) and MobileBottomTray (Adjust panel)
-- [x] Applied as post-processing step in EditorCanvas after masks, before overlays
+- [x] Rendered on the GPU with the other colour steps
 
 ### Frames & Borders (v1.7)
 - [x] Frame presets — None, Simple, Rounded, Shadow, Polaroid, Film Strip, Vintage, Gradient
@@ -145,7 +145,7 @@
 - [x] Selective color (color splash) — keep one hue range colored while desaturating the rest; hue slider (0-360) with rainbow gradient track, range slider (5-90°)
 - [x] Light leaks / bokeh overlays — 5 canvas-generated presets (Warm, Cool, Rainbow, Flare, Bokeh) composited via screen blend mode with intensity slider (0-1)
 - [x] Controls in EditorSidebar (Adjustments section) and MobileBottomTray (Adjust panel)
-- [x] Utility modules: src/utils/grain.js, src/utils/lightLeaks.js
+- [x] Utility modules: src/utils/grain.ts, src/utils/lightLeaks.ts
 
 ### LUT Import & Resize Tool (v1.9)
 - [x] LUT parser — parse .cube files (1D and 3D LUTs) with domain min/max, trilinear interpolation
@@ -153,9 +153,31 @@
 - [x] LUT controls — import .cube file picker, clear LUT, show loaded name (EditorSidebar + MobileBottomTray)
 - [x] Resize tool — separate from crop: width/height inputs, aspect ratio lock toggle, reset to original
 - [x] Resize rendering — output canvas scaled to target dimensions after all processing
-- [x] Utility modules: src/utils/lutParser.js, src/utils/lutApply.js
+- [x] Utility modules: src/utils/lutParser.ts; applied in src/workers/pixelWorker.ts
 
 ### Loading States (v1.4)
-- [x] Full-screen loading spinner overlay in App.jsx during large image upload
+- [x] Full-screen loading spinner overlay in App.tsx during large image upload
 - [x] Skeleton/loading indicator in EditorCanvas before image finishes loading
 - [x] AI operations loading states verified consistent (spinners + progress bars)
+
+### Face, Fun & Style Tools (v2.0)
+- [x] Codebase in TypeScript
+- [x] WebGL colour pipeline with a 2D worker for oil paint, glitch and LUT
+- [x] Beauty, face reshape and makeup using MediaPipe Face Mesh
+- [x] Expressions, ageing, lookalike match and photo score
+- [x] Face stickers — 46 in 6 categories, placed on face landmarks
+- [x] Film emulation — 30 looks
+- [x] Channel mixer, gradient map, colour wheels, split tone
+- [x] Sharpen, chromatic aberration, posterize, solarize, emboss, glitch, oil paint
+- [x] Effect overlays, colour splash, mirror effects, date stamp
+- [x] Magic wand selection and blur brush
+- [x] Text templates and mood quotes
+- [x] Before/after card, onboarding tour, installable PWA
+
+### Reliability (v2.1)
+- [x] One renderer for preview, export, share and batch (`src/render/`)
+- [x] Exports use the photo's own resolution instead of the screen size
+- [x] Healing and wand edits are non-destructive (`editState.retouch`)
+- [x] Autosave to IndexedDB, with a visible message when saving fails
+- [x] ESLint covers TypeScript; builds fail on type errors
+- [x] Unit tests (Vitest), pre-commit checks and GitHub Actions

@@ -1,47 +1,60 @@
 # PhotosAI
 
-A professional AI-powered photo editor in your browser. Built with React and Vite. Edit photos with adjustments, filters, AI tools, and more.
+A photo editor that runs in your browser. Built with React 19, TypeScript and Vite.
 
 **Live:** [photosai.vercel.app](https://photosai.vercel.app)
 
 ## Features
 
-- **Upload** — Drag & drop or click to upload images
-- **Adjustments** — Brightness, contrast, saturation, exposure, highlights, shadows
-- **Crop** — Aspect ratios (1:1, 4:5, 16:9, 9:16, 3:4, 2:3, custom)
-- **Rotate** — ±90°
-- **Filters** — 18 presets (Clarendon, Juno, Teal & Orange, etc.)
-- **Text** — Add and style text overlays
-- **Zoom & pan** — Scroll to zoom, drag to pan
-- **Export** — Download edited images as PNG
+- **Adjust** — brightness, contrast, exposure, highlights, shadows, warmth, tint, vibrance, clarity, dehaze, vignette, white balance presets, histogram, one-click auto-enhance
+- **Crop and transform** — fixed ratios or free crop with handles, rotate, flip, perspective, resize
+- **Colour** — curves, HSL, colour wheels, split tone, channel mixer, gradient map, `.cube` LUT import
+- **Filters** — 145 presets and 30 film emulations
+- **Effects** — grain, tilt-shift, light leaks, sharpen, glitch, oil paint, posterize, solarize, emboss, chromatic aberration, colour splash, mirror, frames, date stamp, overlays such as snow and bokeh
+- **Draw and retouch** — brush, eraser, blur brush, heal/clone, magic wand, eyedropper, radial and linear masks
+- **Text and stickers** — text overlays, 31 text templates, shapes, emoji stickers, 46 face stickers, mood quotes, layer list with opacity and blend modes
+- **Face tools** — skin smoothing, reshape, makeup, expressions, ageing, lookalike match
+- **AI tools** — background removal and replacement, smart crop, portrait crop, style transfer, 2x upscale; plus noise reduction and a photo score
+- **Collage and batch** — combine photos in 7 layouts, or apply one edit to many photos
+- **Save and share** — undo/redo, autosave in the browser, before/after view, PNG/JPEG/WebP export at the photo's own resolution, size presets, watermark, share sheet
+- **Installable** — works as a PWA on phones and desktops
 
-## Tech Stack
+Uploads are limited to 20 MB and 8192 px per side.
 
-- React 19 + Vite 7
-- Tailwind CSS v4
-- Canvas API for image processing
+## Privacy
+
+Your photos are edited in the browser and are not uploaded. The app does use the network for:
+
+- **AI models**, downloaded when a tool first needs them. Face detection starts loading when you open a photo.
+- **Anonymous usage and speed statistics**, sent to Vercel Analytics and Speed Insights.
+
+If you use Share, the photo goes to the app you pick.
 
 ## Development
 
+Needs Node.js 22 and [pnpm](https://pnpm.io) 9.
+
 ```bash
 pnpm install
-pnpm dev
+pnpm dev          # http://localhost:5173
 ```
 
-Open [http://localhost:5173](http://localhost:5173)
+| Command | What it does |
+|---------|--------------|
+| `pnpm lint` | ESLint on all JavaScript and TypeScript |
+| `pnpm typecheck` | TypeScript, without writing files |
+| `pnpm test` | Unit tests (Vitest) |
+| `pnpm build` | Type check, then production build in `dist/` |
+| `pnpm preview` | Serve the production build |
 
-## Build
-
-```bash
-pnpm build
-pnpm preview
-```
+Lint, type check and tests run before each commit. GitHub Actions runs them again with a build. Vercel deploys with `pnpm build`.
 
 ## Docs
 
 | File | Purpose |
 |------|---------|
-| `docs/ROADMAP.md` | Phased plan and priorities |
+| `CLAUDE.md` | Architecture overview |
+| `docs/ROADMAP.md` | Plans and priorities |
 | `docs/PROGRESS.md` | What's built (update when adding features) |
-| `docs/CODE_STYLE.md` | Coding conventions for contributors |
-| `docs/OPEN_SOURCE_REFS.md` | Open source repos to reference |
+| `docs/CODE_STYLE.md` | Coding conventions |
+| `docs/OPEN_SOURCE_REFS.md` | Open source projects to learn from |

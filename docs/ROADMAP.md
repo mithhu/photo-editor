@@ -4,14 +4,9 @@
 
 ---
 
-## Current State (v0.1 — MVP)
+## Current State (v2.1)
 
-- Image upload (drag & drop, file picker)
-- Basic adjustments: brightness, contrast, saturation
-- Crop: aspect ratios (Original, 1:1, 4:5, 16:9)
-- Rotate: ±90°, Flip H/V
-- Filter presets (Vintage, Cinematic, B&W, etc.)
-- Export as PNG
+The editor covers adjustments, crop, colour grading, filters, drawing, retouching, text, stickers, face tools, AI tools, collage, batch and export. See `docs/PROGRESS.md` for the full list. Open items are the unticked boxes below.
 
 ---
 
@@ -48,7 +43,8 @@
 
 ### 1.4 Technical
 
-- [ ] **TypeScript** — Add types for state, props, canvas APIs
+- [x] **TypeScript** — Types for state, props, canvas APIs
+- [x] **Checks** — ESLint for TypeScript, unit tests, CI
 - [x] **Image size limits** — Warn/cap large uploads (20MB, 8192px)
 - [x] **Responsive layout** — Mobile tabs, responsive header, touch support
 
@@ -95,7 +91,7 @@
 - [x] Decorative frames — 8 presets (Simple, Rounded, Shadow, Polaroid, Film Strip, Vintage, Gradient)
 - [x] Frame controls — color picker, width slider
 - [x] Eyedropper / color picker — sample pixel color from canvas, copy hex, use as brush color
-- [x] Sticker library — 50 emoji stickers in 5 categories, draggable on canvas
+- [x] Sticker library — emoji stickers in 5 categories, plus face stickers placed on landmarks
 - [x] Keyboard shortcuts overlay — press ? for cheat sheet
 
 ### 2.7 Creative Effects
@@ -159,15 +155,16 @@
 ### 5.1 Performance
 
 - [x] Throttled rendering via requestAnimationFrame (~30fps cap)
-- [ ] WebGL rendering (e.g. PixiJS or custom shaders)
+- [x] WebGL rendering (custom shaders in `webglRenderer.ts`)
 - [x] Lazy load editor UI
 - [ ] Virtual scrolling for layers
 
 ### 5.2 Cloud & Sync
 
-- [x] Save projects to localStorage / IndexedDB
+- [x] Save the current project to IndexedDB
 - [ ] Optional cloud save (auth + backend)
-- [x] Project versioning / auto-save
+- [x] Auto-save
+- [ ] Several saved projects or versions
 
 ### 5.3 Sharing & Collaboration
 
@@ -186,33 +183,29 @@ Ideas to stand out:
 - **Presets marketplace** — Community filter and LUT packs
 - ~~**Batch processing**~~ ✅ Done (v1.3)
 - **Plugins / extensions** — Third-party tools or filters
-- **Pro features** — RAW support, non-destructive edits, HDR merge
+- **Pro features** — RAW support, HDR merge
 - ~~**Mobile PWA**~~ ✅ Done (manual SW + manifest + install prompt)
 - **Desktop app** — Electron/Tauri wrapper for installable app
 
 ---
 
-## Tech Stack Considerations
+## Tech Stack
 
-| Area          | Current        | Potential Upgrades              |
-|---------------|----------------|---------------------------------|
-| Canvas        | 2D Canvas API  | WebGL (PixiJS), OffscreenCanvas |
-| State         | React useState | Zustand, Jotai, or Immer        |
-| History       | None           | Custom stack or Immer + patches |
-| AI            | None           | TensorFlow.js, or REST APIs     |
-| Styling       | Tailwind       | Keep or add design system       |
-| Build         | Vite           | Keep                            |
+| Area | Current | Possible upgrades |
+|------|---------|-------------------|
+| Canvas | WebGL for colour, 2D canvas for overlays | OffscreenCanvas |
+| State | React hooks, pure history logic in `src/state/` | Zustand, if sharing state gets hard |
+| Storage | IndexedDB (project), localStorage (templates) | Cloud save |
+| AI | TensorFlow.js, ONNX (background removal), in the browser | WebGPU, or REST APIs |
+| Tests | Vitest unit tests | Browser tests for rendering |
 
 ---
 
-## Priority Order (Suggested)
+## Next Priorities (Suggested)
 
-1. **Undo/Redo** — Critical for serious editing
-2. **More adjustments** — Exposure, highlights, shadows
-3. **Custom crop** — Resizable selection
-4. **Text overlay** — High-impact feature
-5. **Background removal** — Strong differentiator
-6. **Zoom & pan** — Better handling of large images
+1. **Browser tests** — Compare rendered output with known images
+2. **Object removal** — Inpainting
+3. **Self-host AI models** — No reliance on third-party hosts, better offline use
 
 ---
 
@@ -225,4 +218,4 @@ Ideas to stand out:
 
 ---
 
-*Last updated: Feb 2026*
+*Last updated: Dec 2026*

@@ -6,9 +6,9 @@
 
 ## Project Overview
 
-- **Stack:** React 19, Vite 7, Tailwind CSS v4
+- **Stack:** React 19, TypeScript, Vite 7, Tailwind CSS v4
 - **Purpose:** Web-based photo editor (Prequel/Photopea-style)
-- **State:** No Redux/Zustand yet; useState + custom hooks
+- **State:** useState + custom hooks; undo logic in `src/state/`
 
 ---
 
@@ -16,24 +16,25 @@
 
 ```
 src/
-├── App.jsx              # Orchestrator only (~100 lines max)
-├── main.jsx
+├── App.tsx              # Root: modes, dialogs, wiring
+├── main.tsx
 ├── index.css
-├── constants.js         # INITIAL_EDIT_STATE, FILTER_PRESETS, etc.
+├── types.ts             # EditState and shared types
+├── constants.ts         # INITIAL_EDIT_STATE, FILTER_PRESETS, etc.
 ├── components/          # One component per file
-│   ├── index.js         # Barrel exports
-│   ├── ImageUpload.jsx
-│   ├── Slider.jsx
-│   ├── EditorHeader.jsx
-│   ├── EditorCanvas.jsx
-│   └── EditorSidebar.jsx
-├── hooks/               # useEditHistory, future: useCanvasDraw
-└── utils/               # Pure functions (crop math, etc.) — add as needed
+│   ├── index.ts         # Barrel exports
+│   └── panels/          # Controls shared by sidebar and mobile tray
+├── hooks/               # useEditHistory, useProjectSave, ...
+├── state/               # Undo history and project storage, no React
+├── render/              # The one renderer: preview, export, batch
+├── workers/             # Pixel work off the main thread
+├── data/                # Stickers, templates, quotes
+└── utils/               # Everything else
 ```
 
 ### Rules
-- **One component per file.** Split when a file exceeds ~150 lines.
-- **Barrel exports** via `components/index.js` — import from `./components`, not individual files.
+- **One component per file.** Split large files where it helps; some older ones are too long.
+- **Barrel exports** via `components/index.ts` for components loaded at start. Load large ones from their own file with `React.lazy`.
 - **No circular imports.**
 
 ---
@@ -43,7 +44,7 @@ src/
 ### Components
 - **Functional components only.** No class components.
 - **Named exports** for components: `export function EditorSidebar() { ... }`
-- **Default export** only for `App.jsx`.
+- **Default export** only for `App.tsx`.
 
 ### Hooks
 - Extract reusable state/logic into custom hooks (`useEditHistory`, etc.).
@@ -53,11 +54,17 @@ src/
 
 ### Props
 - Destructure props at the top of the component.
-- Prop types: add JSDoc or TypeScript later; for now, keep names descriptive.
+- Type props with an interface named `<Component>Props`.
+- No `any`; use `unknown` and narrow it. No `eslint-disable` or `@ts-ignore`.
 
 ### Example
-```jsx
-export function EditorSidebar({ editState, applyChange, applySliderChange }) {
+```tsx
+interface EditorSidebarProps {
+  editState: EditState
+  applyChange: (updater: EditStateUpdater) => void
+}
+
+export function EditorSidebar({ editState, applyChange }: EditorSidebarProps) {
   const { brightness, contrast, saturation } = editState
   // ...
 }
@@ -69,8 +76,8 @@ export function EditorSidebar({ editState, applyChange, applySliderChange }) {
 
 | Type | Convention | Example |
 |------|------------|---------|
-| Component files | PascalCase | `EditorCanvas.jsx` |
-| Hook files | camelCase + `use` | `useEditHistory.js` |
+| Component files | PascalCase | `EditorCanvas.tsx` |
+| Hook files | camelCase + `use` | `useEditHistory.ts` |
 | Constants | UPPER_SNAKE | `INITIAL_EDIT_STATE`, `FILTER_PRESETS` |
 | Event handlers | `handle` + Noun | `handleImageLoad`, `handleDownload` |
 | Boolean state | `is` / `can` / `has` | `canUndo`, `canRedo` |
@@ -96,36 +103,39 @@ export function EditorSidebar({ editState, applyChange, applySliderChange }) {
 
 ### Current
 - `useState` for local state.
-- `useEditHistory` for edit state + undo/redo.
+- `useEditHistory` for edit state + undo/redo. Give a drag a `coalesce` key so it is one undo step.
+- `useProjectSave` autosaves to IndexedDB. Tell the user when saving fails.
 - No global store yet.
 
 ### Future (if needed)
 - Prefer **Zustand** over Redux for simplicity.
-- Keep editor state serializable for potential save/load.
+- Keep `EditState` plain data (numbers, strings, arrays, typed arrays): it is saved and restored.
 
 ---
 
 ## 6. Canvas & Image Logic
 
-- Canvas drawing lives in `EditorCanvas.jsx` or a dedicated `useCanvasDraw` hook.
-- Use `ctx.filter` with CSS filter syntax for adjustments.
-- Crop math: center-crop formulas in one place; consider `utils/crop.js` when it grows.
-- DPR: account for `devicePixelRatio` for sharp canvas on retina.
+- All drawing that changes the photo lives in `src/render/`, so preview and export match. `EditorCanvas.tsx` handles input and shows the preview.
+- Geometry (crop, rotation, output size) lives in `render/layout.ts`.
+- Store overlay sizes in layout pixels. Multiply raw-pixel sizes by `pixelRatio`.
+- Don't use `ctx.filter`: Safari does not support it. Colour work goes in `webglRenderer.ts`.
 
 ---
 
 ## 7. Adding New Features
 
-1. **Constants** — Add to `constants.js` if shared (e.g. new filter presets).
-2. **Components** — Create in `components/`, add to `index.js`.
+1. **Constants** — Add to `constants.ts` if shared (e.g. new filter presets).
+2. **Components** — Create in `components/panels/` for editor controls, `components/` otherwise.
 3. **Hooks** — Create in `hooks/` for reusable logic.
-4. **Docs** — After commit, update `docs/PROGRESS.md` and `docs/ROADMAP.md`.
+4. **Rendering** — Follow "Adding New Features" in `CLAUDE.md`.
+5. **Tests** — Put `foo.test.ts` next to `foo.ts` for pure logic.
+6. **Docs** — After commit, update `docs/PROGRESS.md` and `docs/ROADMAP.md`.
 
 ---
 
 ## 8. Code Quality
 
-- Run `npm run lint` before committing.
+- `pnpm lint`, `pnpm typecheck` and `pnpm test` run before each commit and in CI.
 - Keep components focused; extract subcomponents when they exceed ~80 lines.
 - Prefer early returns over nested conditionals.
 - Comment non-obvious logic (crop math, rotation transforms).
@@ -140,4 +150,4 @@ export function EditorSidebar({ editState, applyChange, applySliderChange }) {
 
 ---
 
-*Last updated: Feb 2026*
+*Last updated: Dec 2026*
