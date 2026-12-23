@@ -535,6 +535,7 @@ export default function App() {
             renderFull={renderFull}
             onClose={() => setShowShareModal(false)}
             onBeforeAfter={() => { setShowShareModal(false); setShowBeforeAfter(true) }}
+            onSave={() => { setShowShareModal(false); setShowExportDialog(true) }}
           />
         )}
         {showBeforeAfter && originalImageSrc && (
