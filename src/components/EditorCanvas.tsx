@@ -10,6 +10,7 @@ import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCro
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
+import { isOnText, layoutText } from '../render/textLayout'
 import type {
   EditState,
   TextOverlay,
@@ -75,6 +76,13 @@ const VIEW_KEYS: ReadonlySet<string> = new Set(['zoom', 'panX', 'panY'])
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
 
+let measuring: CanvasRenderingContext2D | null = null
+
+function measureContext(): CanvasRenderingContext2D {
+  measuring ??= document.createElement('canvas').getContext('2d')!
+  return measuring
+}
+
 function differsOnlyInView(a: EditState, b: EditState): boolean {
   return (Object.keys(b) as (keyof EditState)[]).every((key) => a[key] === b[key] || VIEW_KEYS.has(key))
 }
@@ -98,17 +106,18 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
         transform: `translate(-50%, -50%)${t.rotation ? ` rotate(${t.rotation}deg)` : ''}`,
       }}
     >
-      <input
+      <textarea
         autoFocus
-        type="text"
+        rows={(t.text || 'Text').split('\n').length}
+        title="Enter to finish, Shift+Enter for a new line"
         defaultValue={t.text || 'Text'}
-        onFocus={(e: React.FocusEvent<HTMLInputElement>) => { if (e.target.value === 'Text') e.target.select() }}
-        onBlur={(e: React.FocusEvent<HTMLInputElement>) => onSave(e.target.value.trim())}
-        onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+        onFocus={(e: React.FocusEvent<HTMLTextAreaElement>) => { if (e.target.value === 'Text') e.target.select() }}
+        onBlur={(e: React.FocusEvent<HTMLTextAreaElement>) => onSave(e.target.value.trim())}
+        onKeyDown={(e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) e.currentTarget.blur()
           if (e.key === 'Escape') onCancel()
         }}
-        className="bg-black/60 backdrop-blur-sm border-2 border-indigo-500 rounded-lg px-3 py-1.5 text-center outline-none shadow-lg shadow-indigo-500/20"
+        className="bg-black/60 backdrop-blur-sm border-2 border-indigo-500 rounded-lg px-3 py-1.5 text-center outline-none resize-none block shadow-lg shadow-indigo-500/20"
         style={{
           color: t.color ?? '#ffffff',
           fontSize: `${Math.min(fontSize, 48)}px`,
@@ -493,10 +502,8 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         if (layerVisibility?.[t.id] === false) continue
         const tx = t.x ?? 0.5
         const ty = t.y ?? 0.5
-        const fontSize = t.fontSize ?? 32
-        const hitW = Math.max(60, fontSize * (t.text?.length || 4) * 0.6) / displayW
-        const hitH = Math.max(40, fontSize * 1.4) / displayH
-        if (Math.abs(pt.x - tx) < hitW / 2 && Math.abs(pt.y - ty) < hitH / 2) {
+        const block = layoutText(measureContext(), t, displayW, displayH)
+        if (isOnText(block, t.rotation ?? 0, { x: (pt.x - tx) * displayW, y: (pt.y - ty) * displayH })) {
           return { type: 'text', id: t.id, offsetX: pt.x - tx, offsetY: pt.y - ty }
         }
       }
@@ -699,7 +706,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       onDoubleClick={(e: React.MouseEvent) => {
-        if (!drawingMode && !(e.target as Element).closest('button, input')) fit()
+        if (!drawingMode && !(e.target as Element).closest('button, input, textarea')) fit()
       }}
       style={{ cursor }}
     >

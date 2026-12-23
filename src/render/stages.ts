@@ -9,6 +9,7 @@ import { boxBlur } from '../utils/blur'
 import { applyLightLeak } from '../utils/lightLeaks'
 import { drawEffectOverlay, type EffectOverlayType } from '../utils/effectOverlays'
 import { computeStickerPosition } from '../utils/faceStickerPlacement'
+import { layoutText } from './textLayout'
 import { transformPoint, type Layout, type Matrix, type Size } from './layout'
 
 const EMOJI_FONT = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
@@ -498,10 +499,7 @@ function drawText(ctx: CanvasRenderingContext2D, w: number, h: number, pixelRati
       if (t.rotation) ctx.rotate((t.rotation * Math.PI) / 180)
       ctx.globalAlpha = t.opacity ?? 1
       if (t.blendMode && t.blendMode !== 'normal') ctx.globalCompositeOperation = t.blendMode as GlobalCompositeOperation
-      const weight = t.fontWeight === 'bold' ? 'bold' : 'normal'
-      const style = t.fontStyle === 'italic' ? 'italic' : 'normal'
-      const family = t.fontFamily || 'sans-serif'
-      ctx.font = `${style} ${weight} ${t.fontSize ?? 32}px ${family}`
+      const { lines, height, lineHeight } = layoutText(ctx, t, w, h)
       ctx.fillStyle = t.color ?? '#ffffff'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
@@ -512,7 +510,7 @@ function drawText(ctx: CanvasRenderingContext2D, w: number, h: number, pixelRati
         ctx.shadowOffsetX = 2 * pixelRatio
         ctx.shadowOffsetY = 2 * pixelRatio
       }
-      ctx.fillText(t.text || 'Text', 0, 0)
+      lines.forEach((line, i) => ctx.fillText(line, 0, (i + 0.5) * lineHeight - height / 2))
       ctx.restore()
     })
   }

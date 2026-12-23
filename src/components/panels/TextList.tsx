@@ -29,11 +29,11 @@ function TextRow({ overlay: t, isExpanded, onToggleExpanded, onUpdate, onLiveUpd
   return (
     <div className="border border-zinc-700 rounded-lg p-2">
       <div className="flex gap-2 items-center">
-        <input
-          type="text"
+        <textarea
+          rows={(t.text ?? '').split('\n').length}
           value={t.text ?? ''}
-          onChange={(e: ChangeEvent<HTMLInputElement>) => onLiveUpdate({ text: e.target.value })}
-          className="flex-1 bg-zinc-800 px-2 py-1 rounded text-sm text-zinc-200"
+          onChange={(e: ChangeEvent<HTMLTextAreaElement>) => onLiveUpdate({ text: e.target.value })}
+          className="flex-1 min-w-0 resize-none bg-zinc-800 px-2 py-1 rounded text-sm text-zinc-200"
           placeholder="Text"
         />
         <button onClick={onToggleExpanded} className="text-xs text-zinc-400 hover:text-zinc-200" title="Settings">
