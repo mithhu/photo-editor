@@ -5,8 +5,9 @@ import type { RenderResult } from '../render/renderImage'
 import { computeExportPlacement, type FitMode } from '../utils/exportGeometry'
 import { encodeExport, type ExportSettings } from '../utils/exportImage'
 import { downloadBlob } from '../utils/shareUtils'
-import { useDialogKeys } from '../utils/useDialogKeys'
+import { announce } from '../utils/announce'
 import { usePrepared } from '../utils/usePrepared'
+import { Dialog, DialogHeader } from './Dialog'
 
 interface ExportPreset {
   id: string
@@ -119,8 +120,6 @@ export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialo
   const currentFile = encoded?.settings === settings ? encoded : null
   const canDownload = !!rendered && !tooLarge && !saving
 
-  useDialogKeys(onClose)
-
   // Encoding the real file is the only honest size estimate, and Download can then reuse it.
   useEffect(() => {
     if (!rendered || tooLarge) return
@@ -176,6 +175,7 @@ export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialo
       const blob = currentFile?.blob ?? await encodeExport(rendered.canvas, settings)
       downloadBlob(blob, `photosai-${Date.now()}.${ext}`)
       setShowSharePrompt(true)
+      announce('Photo saved')
     } catch (err: unknown) {
       setSaveError(errorMessage(err))
     } finally {
@@ -192,299 +192,293 @@ export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialo
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-      onClick={(e: React.MouseEvent<HTMLDivElement>) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div
-        className="bg-zinc-900 border border-zinc-700 rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto shadow-2xl"
-        onClick={(e: React.MouseEvent<HTMLDivElement>) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h2 className="text-lg font-semibold text-zinc-100">Export</h2>
-          <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-zinc-200 transition-colors text-xl leading-none"
-          >
-            &times;
-          </button>
+    <Dialog label="Export" onClose={onClose}>
+      <DialogHeader title="Export" onClose={onClose} />
+
+      <div className="px-5 pb-5 space-y-4">
+        <div>
+          <span className="text-sm text-zinc-400 block mb-2">Presets</span>
+          <div role="group" aria-label="Size presets" className="flex flex-wrap gap-1.5">
+            {EXPORT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                onClick={() => handlePresetSelect(preset)}
+                aria-pressed={selectedPreset === preset.id}
+                className={`py-1.5 px-2.5 rounded-lg text-xs font-medium transition-colors ${
+                  selectedPreset === preset.id
+                    ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
+                    : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="px-5 pb-5 space-y-4">
-          <div>
-            <span className="text-sm text-zinc-400 block mb-2">Presets</span>
-            <div className="flex flex-wrap gap-1.5">
-              {EXPORT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  onClick={() => handlePresetSelect(preset)}
-                  className={`py-1.5 px-2.5 rounded-lg text-xs font-medium transition-colors ${
-                    selectedPreset === preset.id
-                      ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
-                      : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
+        <div>
+          <span className="text-sm text-zinc-400 block mb-2">Format</span>
+          <div role="group" aria-label="File format" className="flex gap-2">
+            {FORMATS.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => { setFormat(f.id); setSaveError(null) }}
+                aria-pressed={format === f.id}
+                className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
+                  format === f.id
+                    ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
+                    : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
+        </div>
 
-          <div>
-            <span className="text-sm text-zinc-400 block mb-2">Format</span>
-            <div className="flex gap-2">
-              {FORMATS.map((f) => (
-                <button
-                  key={f.id}
-                  onClick={() => { setFormat(f.id); setSaveError(null) }}
-                  className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
-                    format === f.id
-                      ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
-                      : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={resize}
-                disabled={!hasSize}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleResizeToggle(e.target.checked)}
-                className="accent-indigo-500 w-4 h-4 rounded"
-              />
-              <span className="text-sm text-zinc-300">Resize</span>
-            </label>
-            {resize && (
-              <div className="mt-3 flex items-end gap-2">
-                <div className="flex-1">
-                  <label className="text-xs text-zinc-500 block mb-1">Width</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={exportW}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleWidthChange(Number(e.target.value))}
-                    className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
-                  />
-                </div>
-                <button
-                  onClick={() => setLockRatio((v) => !v)}
-                  className={`mb-0.5 p-1.5 rounded-lg text-sm transition-colors ${
-                    lockRatio ? 'bg-indigo-500/20 text-indigo-400' : 'bg-zinc-800 text-zinc-500'
-                  }`}
-                  title={lockRatio ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
-                >
-                  {lockRatio ? '🔗' : '🔓'}
-                </button>
-                <div className="flex-1">
-                  <label className="text-xs text-zinc-500 block mb-1">Height</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={exportH}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleHeightChange(Number(e.target.value))}
-                    className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
-                  />
-                </div>
+        <div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={resize}
+              disabled={!hasSize}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleResizeToggle(e.target.checked)}
+              className="accent-indigo-500 w-4 h-4 rounded"
+            />
+            <span className="text-sm text-zinc-300">Resize</span>
+          </label>
+          {resize && (
+            <div className="mt-3 flex items-end gap-2">
+              <div className="flex-1">
+                <label htmlFor="export-width" className="text-xs text-zinc-500 block mb-1">Width</label>
+                <input
+                  id="export-width"
+                  type="number"
+                  min={1}
+                  value={exportW}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleWidthChange(Number(e.target.value))}
+                  className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
+                />
               </div>
-            )}
-            {resize && placement && !placement.sameShape && (
-              <div className="mt-3">
-                <span className="text-xs text-zinc-500 block mb-2">This size has a different shape from your photo</span>
-                <div className="flex gap-1.5">
-                  {FIT_OPTIONS.map((option) => (
+              <button
+                onClick={() => setLockRatio((v) => !v)}
+                aria-pressed={lockRatio}
+                aria-label="Lock aspect ratio"
+                className={`mb-0.5 p-1.5 rounded-lg text-sm transition-colors ${
+                  lockRatio ? 'bg-indigo-500/20 text-indigo-400' : 'bg-zinc-800 text-zinc-500'
+                }`}
+                title={lockRatio ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
+              >
+                {lockRatio ? '🔗' : '🔓'}
+              </button>
+              <div className="flex-1">
+                <label htmlFor="export-height" className="text-xs text-zinc-500 block mb-1">Height</label>
+                <input
+                  id="export-height"
+                  type="number"
+                  min={1}
+                  value={exportH}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleHeightChange(Number(e.target.value))}
+                  className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
+                />
+              </div>
+            </div>
+          )}
+          {resize && placement && !placement.sameShape && (
+            <div className="mt-3">
+              <span className="text-xs text-zinc-500 block mb-2">This size has a different shape from your photo</span>
+              <div role="group" aria-label="How to fit your photo" className="flex gap-1.5">
+                {FIT_OPTIONS.map((option) => (
+                  <button
+                    key={option.id}
+                    onClick={() => setFitMode(option.id)}
+                    aria-pressed={fitMode === option.id}
+                    className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
+                      fitMode === option.id
+                        ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
+                        : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={watermark}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setWatermark(e.target.checked)}
+              className="accent-indigo-500 w-4 h-4 rounded"
+            />
+            <span className="text-sm text-zinc-300">Add watermark</span>
+          </label>
+          {watermark && (
+            <div className="mt-3 space-y-3">
+              <div>
+                <label htmlFor="export-watermark" className="text-xs text-zinc-500 block mb-1">Text</label>
+                <input
+                  id="export-watermark"
+                  type="text"
+                  value={watermarkText}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setWatermarkText(e.target.value)}
+                  placeholder="PhotosAI"
+                  className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200"
+                />
+              </div>
+              <div>
+                <span className="text-xs text-zinc-500 block mb-2">Position</span>
+                <div role="group" aria-label="Watermark position" className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'bottom-right', label: 'Bottom Right' },
+                    { id: 'bottom-left', label: 'Bottom Left' },
+                    { id: 'center', label: 'Center' },
+                  ].map((pos) => (
                     <button
-                      key={option.id}
-                      onClick={() => setFitMode(option.id)}
-                      aria-pressed={fitMode === option.id}
+                      key={pos.id}
+                      onClick={() => setWatermarkPosition(pos.id)}
+                      aria-pressed={watermarkPosition === pos.id}
                       className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
-                        fitMode === option.id
+                        watermarkPosition === pos.id
                           ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
                           : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
                       }`}
                     >
-                      {option.label}
+                      {pos.label}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
-          </div>
-
-          <div>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={watermark}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setWatermark(e.target.checked)}
-                className="accent-indigo-500 w-4 h-4 rounded"
-              />
-              <span className="text-sm text-zinc-300">Add watermark</span>
-            </label>
-            {watermark && (
-              <div className="mt-3 space-y-3">
-                <div>
-                  <label className="text-xs text-zinc-500 block mb-1">Text</label>
-                  <input
-                    type="text"
-                    value={watermarkText}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setWatermarkText(e.target.value)}
-                    placeholder="PhotosAI"
-                    className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200"
-                  />
-                </div>
-                <div>
-                  <span className="text-xs text-zinc-500 block mb-2">Position</span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { id: 'bottom-right', label: 'Bottom Right' },
-                      { id: 'bottom-left', label: 'Bottom Left' },
-                      { id: 'center', label: 'Center' },
-                    ].map((pos) => (
-                      <button
-                        key={pos.id}
-                        onClick={() => setWatermarkPosition(pos.id)}
-                        className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
-                          watermarkPosition === pos.id
-                            ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
-                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
-                        }`}
-                      >
-                        {pos.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <div className="flex justify-between text-sm mb-1">
-                    <span className="text-zinc-400">Opacity</span>
-                    <span className="text-zinc-300 tabular-nums">
-                      {Math.round(watermarkOpacity * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={0.8}
-                    step={0.05}
-                    value={watermarkOpacity}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setWatermarkOpacity(Number(e.target.value))}
-                    className="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {hasQuality && (
-            <div>
-              <div className="flex justify-between text-sm mb-1">
-                <span className="text-zinc-400">Quality</span>
-                <span className="text-zinc-300 tabular-nums">{quality}%</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={100}
-                value={quality}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuality(Number(e.target.value))}
-                className="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
-              />
-            </div>
-          )}
-
-          <div className="text-sm text-zinc-400 space-y-1">
-            {hasSize && (
               <div>
-                Dimensions: <span className="text-zinc-200 font-medium tabular-nums">{formatDimensions(exportSize)} px</span>
+                <div className="flex justify-between text-sm mb-1">
+                  <span className="text-zinc-400">Opacity</span>
+                  <span className="text-zinc-300 tabular-nums">
+                    {Math.round(watermarkOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Watermark opacity"
+                  aria-valuetext={`${Math.round(watermarkOpacity * 100)}%`}
+                  min={0.1}
+                  max={0.8}
+                  step={0.05}
+                  value={watermarkOpacity}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setWatermarkOpacity(Number(e.target.value))}
+                  className="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                />
               </div>
-            )}
-            {rendered && !tooLarge && (
-              <div>
-                Estimated size:{' '}
-                <span className="text-zinc-200 font-medium">
-                  {currentFile?.blob ? formatFileSize(currentFile.blob.size) : currentFile ? 'unavailable' : 'calculating…'}
-                </span>
-              </div>
-            )}
-          </div>
-
-          {limited && hasSize && (
-            <p className="text-xs text-amber-400">
-              This device can't handle your photo at full size, so the largest it can export is {formatDimensions(photoSize)} px.
-            </p>
-          )}
-          {tooLarge ? (
-            <p role="alert" className="text-xs text-red-400">
-              That size is too large for this device. Choose a smaller width or height.
-            </p>
-          ) : placement?.enlarged && (
-            <p className="text-xs text-amber-400">
-              This is larger than your photo ({formatDimensions(photoSize)} px), so it will be enlarged and may look soft.
-            </p>
-          )}
-          {(saveError || currentFile?.error) && (
-            <p role="alert" className="text-xs text-red-400">{saveError || currentFile?.error}</p>
-          )}
-          {renderError && (
-            <div role="alert" className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
-              {renderError}
-              <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
-            </div>
-          )}
-
-          {showSharePrompt ? (
-            <div className="space-y-3 pt-2">
-              <div className="text-center">
-                <span className="text-lg">🎉</span>
-                <h3 className="text-sm font-semibold text-zinc-200 mt-1">Photo saved! Share your creation?</h3>
-              </div>
-              <div className="bg-zinc-800/60 rounded-lg p-3 border border-zinc-700/50">
-                <p className="text-xs text-zinc-400 mb-1">Suggested caption:</p>
-                <p className="text-xs text-zinc-300">{suggestedCaption}</p>
-                <p className="text-xs text-purple-400 mt-1">{suggestedHashtags}</p>
-                <button
-                  onClick={() => { navigator.clipboard?.writeText(`${suggestedCaption}\n\n${suggestedHashtags}\nhttps://photosai.vercel.app`) }}
-                  className="mt-2 text-[10px] text-indigo-400 hover:text-indigo-300"
-                >
-                  Copy caption
-                </button>
-              </div>
-              <div className="flex gap-2">
-                <button onClick={handleShareTwitter} className="flex-1 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs transition-colors">
-                  Share on X
-                </button>
-                <button onClick={onClose} className="flex-1 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-medium transition-colors">
-                  Done
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="flex gap-2 pt-2">
-              <button
-                onClick={handleDownload}
-                disabled={!canDownload}
-                className="flex-1 py-2.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-zinc-900 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {saving ? 'Saving…' : rendered || renderError ? 'Download' : 'Preparing photo…'}
-              </button>
-              <button
-                onClick={onClose}
-                className="flex-1 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
-              >
-                Cancel
-              </button>
             </div>
           )}
         </div>
+
+        {hasQuality && (
+          <div>
+            <div className="flex justify-between text-sm mb-1">
+              <span className="text-zinc-400">Quality</span>
+              <span className="text-zinc-300 tabular-nums">{quality}%</span>
+            </div>
+            <input
+              type="range"
+              aria-label="Quality"
+              aria-valuetext={`${quality}%`}
+              min={1}
+              max={100}
+              value={quality}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuality(Number(e.target.value))}
+              className="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+            />
+          </div>
+        )}
+
+        <div className="text-sm text-zinc-400 space-y-1">
+          {hasSize && (
+            <div>
+              Dimensions: <span className="text-zinc-200 font-medium tabular-nums">{formatDimensions(exportSize)} px</span>
+            </div>
+          )}
+          {rendered && !tooLarge && (
+            <div>
+              Estimated size:{' '}
+              <span className="text-zinc-200 font-medium">
+                {currentFile?.blob ? formatFileSize(currentFile.blob.size) : currentFile ? 'unavailable' : 'calculating…'}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {limited && hasSize && (
+          <p className="text-xs text-amber-400">
+            This device can't handle your photo at full size, so the largest it can export is {formatDimensions(photoSize)} px.
+          </p>
+        )}
+        {tooLarge ? (
+          <p role="alert" className="text-xs text-red-400">
+            That size is too large for this device. Choose a smaller width or height.
+          </p>
+        ) : placement?.enlarged && (
+          <p className="text-xs text-amber-400">
+            This is larger than your photo ({formatDimensions(photoSize)} px), so it will be enlarged and may look soft.
+          </p>
+        )}
+        {(saveError || currentFile?.error) && (
+          <p role="alert" className="text-xs text-red-400">{saveError || currentFile?.error}</p>
+        )}
+        {renderError && (
+          <div role="alert" className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            {renderError}
+            <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
+          </div>
+        )}
+
+        {showSharePrompt ? (
+          <div className="space-y-3 pt-2">
+            <div className="text-center">
+              <span className="text-lg" aria-hidden>🎉</span>
+              <h3 className="text-sm font-semibold text-zinc-200 mt-1">Photo saved! Share your creation?</h3>
+            </div>
+            <div className="bg-zinc-800/60 rounded-lg p-3 border border-zinc-700/50">
+              <p className="text-xs text-zinc-400 mb-1">Suggested caption:</p>
+              <p className="text-xs text-zinc-300">{suggestedCaption}</p>
+              <p className="text-xs text-purple-400 mt-1">{suggestedHashtags}</p>
+              <button
+                onClick={() => { navigator.clipboard?.writeText(`${suggestedCaption}\n\n${suggestedHashtags}\nhttps://photosai.vercel.app`).then(() => announce('Caption copied'), () => undefined) }}
+                className="mt-2 text-[10px] text-indigo-400 hover:text-indigo-300"
+              >
+                Copy caption
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={handleShareTwitter} className="flex-1 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs transition-colors">
+                Share on X
+              </button>
+              <button onClick={onClose} className="flex-1 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-medium transition-colors">
+                Done
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex gap-2 pt-2">
+            <button
+              onClick={handleDownload}
+              disabled={!canDownload}
+              className="flex-1 py-2.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? 'Saving…' : rendered || renderError ? 'Download' : 'Preparing photo…'}
+            </button>
+            <button
+              onClick={onClose}
+              className="flex-1 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+    </Dialog>
   )
 }

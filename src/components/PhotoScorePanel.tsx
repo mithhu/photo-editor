@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react'
+import { announce } from '../utils/announce'
 import { analyzePhotoScore, type PhotoScoreResult } from '../utils/photoScore'
 
 interface PhotoScorePanelProps {
@@ -279,6 +280,7 @@ export function PhotoScorePanel({ canvasRef }: PhotoScorePanelProps) {
       const score = analyzePhotoScore(canvas)
       setResult(score)
       setLoading(false)
+      announce(`Photo score ${score.overall} out of 100, grade ${score.grade}`)
     })
   }, [canvasRef])
 
@@ -328,7 +330,7 @@ export function PhotoScorePanel({ canvasRef }: PhotoScorePanelProps) {
         </div>
       </div>
 
-      <div className="flex gap-3 w-full px-1">
+      <div className="grid grid-cols-2 gap-3 w-full px-1">
         {SUB_SCORE_KEYS.map((key) => (
           <SubScoreBar
             key={key}

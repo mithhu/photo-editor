@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="theme-color" content="#18181b" />
-    <meta name="description" content="PhotosAI — Professional AI-powered photo editor in your browser" />
+    <meta name="description" content="Edit photos free in your browser: filters, retouching, text, collages and AI tools. Your photos stay on your device." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png" />
@@ -13,9 +13,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="manifest" href="/manifest.json" />
     <title>PhotosAI — AI Photo Editor</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PhotosAI" />
+    <meta property="og:title" content="PhotosAI — AI Photo Editor" />
+    <meta property="og:description" content="Edit photos free in your browser: filters, retouching, text, collages and AI tools." />
+    <meta property="og:url" content="https://photosai.vercel.app/" />
+    <meta property="og:image" content="https://photosai.vercel.app/icon-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="PhotosAI logo" />
+    <meta name="twitter:card" content="summary" />
   </head>
   <body>
     <div id="root"></div>
+    <!-- Screen reader messages, see src/utils/announce.ts -->
+    <div id="announcements" role="status" class="sr-only"></div>
+    <noscript>
+      <p style="padding: 2rem; text-align: center; color: #e4e4e7; font-family: sans-serif">PhotosAI edits photos inside your browser, so it needs JavaScript. Turn on JavaScript and reload this page.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator) {

@@ -1,4 +1,4 @@
-import type { ChangeEvent } from 'react'
+import { useId, type ChangeEvent } from 'react'
 import { actionClass, optionClass, patchGroup } from './panelUtils'
 import { computeLayout } from '../../render/layout'
 import type { PanelProps } from './types'
@@ -10,6 +10,7 @@ interface ResizePanelProps extends PanelProps {
 
 export function ResizePanel({ editState, applyChange, applyNestedSliderChange, imageDims, compact }: ResizePanelProps) {
   const { width, height, lockAspect } = editState.resize
+  const id = useId()
   // The shape being exported, after crop and rotation
   const shape = imageDims && computeLayout(imageDims, editState, { w: 1e6, h: 1e6 })
   const gap = compact ? '' : 'mb-3'
@@ -35,8 +36,9 @@ export function ResizePanel({ editState, applyChange, applyNestedSliderChange, i
       <div className={`grid grid-cols-2 gap-3 ${gap}`}>
         {(['width', 'height'] as const).map((side) => (
           <div key={side}>
-            <label className="text-xs text-zinc-500 mb-1 block">{side === 'width' ? 'Width' : 'Height'}</label>
+            <label htmlFor={`${id}-${side}`} className="text-xs text-zinc-500 mb-1 block">{side === 'width' ? 'Width' : 'Height'}</label>
             <input
+              id={`${id}-${side}`}
               type="number"
               min={0}
               max={10000}
@@ -51,6 +53,8 @@ export function ResizePanel({ editState, applyChange, applyNestedSliderChange, i
       <div className={`flex items-center gap-3 ${gap}`}>
         <button
           onClick={() => patchGroup(applyChange, 'resize', { lockAspect: !lockAspect })}
+          aria-label={`${lockAspect ? 'Locked' : 'Unlocked'} aspect ratio`}
+          aria-pressed={lockAspect}
           className={`px-3 py-1.5 text-xs rounded-lg transition-colors ${optionClass(lockAspect, compact)}`}
         >
           {lockAspect ? '🔒 Locked' : '🔓 Unlocked'}

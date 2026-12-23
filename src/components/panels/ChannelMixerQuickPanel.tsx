@@ -21,6 +21,8 @@ export function ChannelMixerQuickPanel({ editState, applyChange, applyNestedSlid
             <span className="text-[10px] w-10 shrink-0" style={{ color }}>{label}</span>
             <input
               type="range"
+              aria-label={label}
+              aria-valuetext={`${mixer[channel][source]}%`}
               min={-100}
               max={200}
               value={mixer[channel][source]}
@@ -35,6 +37,7 @@ export function ChannelMixerQuickPanel({ editState, applyChange, applyNestedSlid
           </label>
         ))}
         <button
+          aria-label="Reset channel mixer"
           onClick={() => applyChange({ channelMixer: DEFAULT_CHANNEL_MIXER })}
           className="w-full py-1 text-[10px] text-zinc-500 hover:text-zinc-300 bg-zinc-800/60 hover:bg-zinc-800 rounded-lg transition-colors"
         >

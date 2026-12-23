@@ -19,7 +19,7 @@ export function JobStatus({ kind, canCancel = false }: { kind: AiJobKind; canCan
           )}
         </div>
         {running.percent !== null && (
-          <div className="h-1.5 bg-zinc-700 rounded-full overflow-hidden">
+          <div role="progressbar" aria-label={running.message || 'Working'} aria-valuenow={running.percent} aria-valuemin={0} aria-valuemax={100} className="h-1.5 bg-zinc-700 rounded-full overflow-hidden">
             <div className="h-full bg-indigo-500 rounded-full transition-all duration-300" style={{ width: `${running.percent}%` }} />
           </div>
         )}

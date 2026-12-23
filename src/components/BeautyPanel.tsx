@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react'
 import { FaceToolsNotice } from './FaceToolsNotice'
 import { Slider } from './Slider'
+import { tabListProps, tabProps } from '../utils/tabs'
 import { MAKEUP_PRESETS } from '../utils/virtualMakeup'
 import type { BeautySettings, ReshapeSettings, MakeupSettings, EditState } from '../types'
 
@@ -43,10 +44,10 @@ const MAKEUP_ITEMS: MakeupItemConfig[] = [
   { key: 'eyeshadow', label: 'Eye Shadow' },
 ]
 
-const PRESET_COLORS: string[] = [
-  '#cc3355', '#e06070', '#d4837c', '#aa1133', '#e88899',
-  '#886699', '#663399', '#555555', '#222222', '#000000',
-  '#c4a882', '#e0c0b0', '#d4b8cc', '#f0b0b0', '#dd6677',
+const PRESET_COLORS: [color: string, name: string][] = [
+  ['#cc3355', 'Rose red'], ['#e06070', 'Coral pink'], ['#d4837c', 'Dusty pink'], ['#aa1133', 'Deep red'], ['#e88899', 'Pink'],
+  ['#886699', 'Mauve'], ['#663399', 'Purple'], ['#555555', 'Grey'], ['#222222', 'Charcoal'], ['#000000', 'Black'],
+  ['#c4a882', 'Tan'], ['#e0c0b0', 'Peach'], ['#d4b8cc', 'Lilac'], ['#f0b0b0', 'Light pink'], ['#dd6677', 'Warm rose'],
 ]
 
 interface BeautyPanelProps {
@@ -112,6 +113,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
         </h3>
         <button
           onClick={resetAll}
+          aria-label="Reset beauty"
           className="text-[10px] text-zinc-500 hover:text-zinc-300 transition-colors"
         >
           Reset
@@ -121,7 +123,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
       <FaceToolsNotice />
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-zinc-800/50 rounded-lg p-0.5">
+      <div {...tabListProps('Beauty tools')} className="flex gap-1 bg-zinc-800/50 rounded-lg p-0.5">
         {([
           { id: 'beauty' as const, label: 'Beauty' },
           { id: 'reshape' as const, label: 'Reshape' },
@@ -129,6 +131,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
         ]).map(t => (
           <button
             key={t.id}
+            {...tabProps(tab === t.id)}
             onClick={() => setTab(t.id)}
             className={`flex-1 py-1 text-[10px] font-medium rounded-md transition-colors ${
               tab === t.id
@@ -153,7 +156,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
       )}
 
       {tab === 'beauty' && (
-        <div className="space-y-2">
+        <div role="tabpanel" aria-label="Beauty" className="space-y-2">
           {BEAUTY_SLIDERS.map(s => (
             <Slider
               key={s.key}
@@ -170,7 +173,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
       )}
 
       {tab === 'reshape' && (
-        <div className="space-y-2">
+        <div role="tabpanel" aria-label="Reshape" className="space-y-2">
           {RESHAPE_SLIDERS.map(s => (
             <Slider
               key={s.key}
@@ -187,7 +190,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
       )}
 
       {tab === 'makeup' && (
-        <div className="space-y-3">
+        <div role="tabpanel" aria-label="Makeup" className="space-y-3">
           <div>
             <span className="text-[10px] text-zinc-400 mb-1 block">Presets</span>
             <div className="flex gap-1 flex-wrap">
@@ -216,13 +219,15 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
                 onChange={(v: number) => updateMakeup(item.key, 'opacity', v)}
               />
               {makeup[item.key].opacity > 0 && (
-                <div className="flex gap-1 flex-wrap pl-1">
-                  {PRESET_COLORS.map(c => (
+                <div role="group" aria-label={`${item.label} color`} className="flex gap-1 pointer-coarse:gap-1.5 flex-wrap pl-1">
+                  {PRESET_COLORS.map(([c, name]) => (
                     <button
                       key={c}
                       onClick={() => updateMakeup(item.key, 'color', c)}
+                      aria-label={name}
+                      aria-pressed={makeup[item.key].color === c}
                       disabled={beautyProcessing}
-                      className={`w-4 h-4 rounded-full border transition-transform ${
+                      className={`dot w-4 h-4 pointer-coarse:w-8 pointer-coarse:h-8 rounded-full border transition-transform ${
                         makeup[item.key].color === c
                           ? 'border-white scale-125'
                           : 'border-zinc-600 hover:scale-110'

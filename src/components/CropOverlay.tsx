@@ -170,7 +170,7 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
         return (
           <div
             key={id}
-            className="absolute z-20 flex items-center justify-center"
+            className="absolute z-20 flex items-center justify-center after:absolute pointer-coarse:after:-inset-3"
             style={{
               left: `calc(${pct(hx)} - ${HANDLE_SIZE / 2}px)`,
               top: `calc(${pct(hy)} - ${HANDLE_SIZE / 2}px)`,

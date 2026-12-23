@@ -28,7 +28,7 @@ export function SuggestionChips({ suggestions, loading, onAnalyze, onApply }: Su
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-1.5 px-2">
+      <div role="status" className="flex items-center gap-2 py-1.5 px-2">
         <div className="w-3 h-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin shrink-0" />
         <span className="text-xs text-zinc-400">Analyzing...</span>
       </div>
@@ -36,7 +36,7 @@ export function SuggestionChips({ suggestions, loading, onAnalyze, onApply }: Su
   }
 
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div role="group" aria-label="Exposure suggestions" className="flex flex-wrap gap-1.5">
       {suggestions.map((s, i) => (
         <button
           key={i}

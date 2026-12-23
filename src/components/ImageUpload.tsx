@@ -12,23 +12,25 @@ export function ImageUpload({ onFile, loading }: ImageUploadProps): React.JSX.El
 
   return (
     <div
-      className="relative border-2 border-dashed border-zinc-600 rounded-xl p-12 text-center cursor-pointer transition-colors hover:border-indigo-500/50 hover:bg-zinc-800/30"
+      className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-300 has-[:focus-visible]:outline-offset-2 relative border-2 border-dashed border-zinc-600 rounded-xl p-12 text-center cursor-pointer transition-colors hover:border-indigo-500/50 hover:bg-zinc-800/30"
       onClick={() => !loading && inputRef.current?.click()}
     >
       <input
         ref={inputRef}
         type="file"
         accept="image/*"
-        className="hidden"
+        className="sr-only"
+        aria-label="Choose a photo to edit"
+        disabled={loading}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
           const file = e.target.files?.[0]
           e.target.value = ''
           if (file) onFile(file)
         }}
       />
-      <div className="text-zinc-400 text-4xl mb-3">📷</div>
+      <div className="text-zinc-400 text-4xl mb-3" aria-hidden>📷</div>
       <p className="text-zinc-300 text-lg">Drop, paste or click to open a photo</p>
-      <p className="text-zinc-500 text-sm mt-1">PNG, JPG, WebP — max {MAX_FILE_SIZE / (1024 * 1024)} MB</p>
+      <p className="text-zinc-400 text-sm mt-1">PNG, JPG, WebP — max {MAX_FILE_SIZE / (1024 * 1024)} MB</p>
     </div>
   )
 }

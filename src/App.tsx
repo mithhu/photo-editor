@@ -11,10 +11,13 @@ import type { Project } from './state/projectStore'
 import { openPhoto, toDataUrl } from './utils/openPhoto'
 import { useFaceToolsRecovery } from './hooks/useFaceTools'
 import { aiJobs } from './state/aiJobs'
+import { useBusyAnnouncement } from './hooks/useBusyAnnouncement'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
-import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
-import { OnboardingTour } from './components/OnboardingTour'
+import { announce } from './utils/announce'
+// Imported one by one: the components index would pull every panel into the first download
+import { ImageUpload } from './components/ImageUpload'
+import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SaveStatus } from './components/SaveStatus'
@@ -50,6 +53,12 @@ const CollageBuilder = lazy(() =>
 const BatchProcessor = lazy(() =>
   import('./components/BatchProcessor').then((m) => ({ default: m.BatchProcessor }))
 )
+const OnboardingTour = lazy(() =>
+  import('./components/OnboardingTour').then((m) => ({ default: m.OnboardingTour }))
+)
+const ShortcutsOverlay = lazy(() =>
+  import('./components/ShortcutsOverlay').then((m) => ({ default: m.ShortcutsOverlay }))
+)
 const CompareSlider = lazy(() =>
   import('./components/CompareSlider').then((m) => ({ default: m.CompareSlider }))
 )
@@ -59,7 +68,7 @@ function EditorFallback() {
     <div className="flex-1 flex items-center justify-center text-zinc-500">
       <div className="text-center">
         <div className="animate-spin w-8 h-8 border-2 border-zinc-600 border-t-indigo-500 rounded-full mx-auto mb-3" />
-        <p className="text-sm">Loading editor...</p>
+        <p role="status" className="text-sm">Loading editor...</p>
       </div>
     </div>
   )
@@ -138,9 +147,11 @@ export default function App() {
   const faceToolsRecovery = useFaceToolsRecovery()
   const [showTour, setShowTour] = useState<boolean>(false)
 
+  useBusyAnnouncement(beautyProcessing)
+
   const handleTourComplete = useCallback(() => setShowTour(false), [])
 
-  const { saveState, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
+  const { saveState, saveChecked, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
 
   useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
 
@@ -252,6 +263,7 @@ export default function App() {
         ? { ...prev.faceReshape, ...reshapeHint }
         : prev.faceReshape,
     }))
+    announce('Photo enhanced')
   }
 
   const isEdited = (p: Pick<Project, 'imageSrc' | 'originalImageSrc' | 'editState'>): boolean =>
@@ -311,6 +323,7 @@ export default function App() {
     setShowBeforeAfter(false)
     setShowExportDialog(false)
     setShowShortcutsOverlay(false)
+    setShowTour(false)
   }
 
   const handleDownload = (): void => setShowExportDialog(true)
@@ -350,13 +363,14 @@ export default function App() {
 
   if (!imageSrc) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center p-6 safe-area-top">
+      <main className={`min-h-dvh flex flex-col items-center justify-center px-6 pb-6 pt-[max(1.5rem,env(safe-area-inset-top))] ${saveChecked ? '' : 'invisible'}`}>
         {openPhotoStatus}
         {swRegistration && (
-          <div className="fixed top-0 inset-x-0 flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-zinc-900 text-sm font-medium z-50">
-            <span>A new version is available!</span>
+          <div className="fixed top-0 inset-x-0 flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-white text-sm font-medium z-50">
+            <span role="status">A new version is available!</span>
             <button onClick={handleUpdate} className="px-3 py-1 bg-zinc-900 text-indigo-400 rounded-lg text-xs font-semibold hover:bg-zinc-800 transition-colors">Update Now</button>
-            <button onClick={() => setSwRegistration(null)} className="text-zinc-800 hover:text-zinc-900 text-lg leading-none">×</button>
+            <button onClick={() => setSwRegistration(null)}
+            aria-label="Dismiss" className="px-2 py-1 text-white text-lg leading-none">×</button>
           </div>
         )}
         <h1 className="text-4xl font-bold tracking-tight mb-1">
@@ -367,7 +381,7 @@ export default function App() {
           <div className="mb-4 p-4 bg-zinc-800 border border-zinc-700 rounded-xl text-center">
             <p className="text-zinc-300 text-sm mb-2">You have an unsaved project</p>
             <div className="flex gap-2 justify-center">
-              <button onClick={handleRestore} className="px-4 py-2 bg-indigo-500 text-zinc-900 rounded-lg text-sm font-medium">Restore</button>
+              <button onClick={handleRestore} className="px-4 py-2 bg-indigo-500 text-white rounded-lg text-sm font-medium">Restore</button>
               <button onClick={clear} className="px-4 py-2 bg-zinc-700 text-zinc-300 rounded-lg text-sm">Discard</button>
             </div>
           </div>
@@ -395,7 +409,7 @@ export default function App() {
             Edit Multiple Photos
           </button>
         </div>
-      </div>
+      </main>
     )
   }
 
@@ -406,10 +420,10 @@ export default function App() {
     }))
 
   return (
-    <div className="h-dvh flex flex-col overflow-hidden safe-area-top">
+    <div className="h-dvh flex flex-col overflow-hidden safe-area-top safe-area-x">
       {swRegistration && (
-        <div className="flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-zinc-900 text-sm font-medium">
-          <span>A new version is available!</span>
+        <div className="flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-white text-sm font-medium">
+          <span role="status">A new version is available!</span>
           <button
             onClick={handleUpdate}
             className="px-3 py-1 bg-zinc-900 text-indigo-400 rounded-lg text-xs font-semibold hover:bg-zinc-800 transition-colors"
@@ -418,7 +432,8 @@ export default function App() {
           </button>
           <button
             onClick={() => setSwRegistration(null)}
-            className="text-zinc-800 hover:text-zinc-900 text-lg leading-none"
+            aria-label="Dismiss"
+            className="px-2 py-1 text-white text-lg leading-none"
           >
             ×
           </button>
@@ -494,10 +509,9 @@ export default function App() {
       </div>
 
       {openPhotoStatus}
-      <OnboardingTour active={showTour} onComplete={handleTourComplete} />
-
       <ErrorBoundary onClose={closeDialogs}>
       <Suspense fallback={null}>
+        {showTour && <OnboardingTour active onComplete={handleTourComplete} />}
         {showCompare && (
           <CompareSlider
             canvasRef={canvasRef}
@@ -527,10 +541,7 @@ export default function App() {
             onClose={() => setShowExportDialog(false)}
           />
         )}
-        <ShortcutsOverlay
-          visible={showShortcutsOverlay}
-          onClose={() => setShowShortcutsOverlay(false)}
-        />
+        {showShortcutsOverlay && <ShortcutsOverlay visible onClose={() => setShowShortcutsOverlay(false)} />}
       </Suspense>
       </ErrorBoundary>
       <Analytics />

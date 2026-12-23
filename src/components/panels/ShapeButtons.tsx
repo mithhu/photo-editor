@@ -15,6 +15,7 @@ export function ShapeButtons({ applyChange, compact }: Pick<PanelProps, 'applyCh
         <button
           key={type}
           onClick={() => addShape(type)}
+          aria-label={`Add ${type.replace('-', ' ')}`}
           className={`text-lg bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded-lg ${compact ? 'shrink-0 w-10 h-10' : 'py-2 transition-colors'}`}
         >
           {icon}

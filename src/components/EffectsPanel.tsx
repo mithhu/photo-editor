@@ -46,20 +46,21 @@ export function EffectsPanel({ effectOverlay, onUpdate, onSliderUpdate }: Effect
     <div>
       <h3 className="text-sm font-semibold text-zinc-300 mb-3">Effects</h3>
 
-      <div className="grid grid-cols-4 gap-2 mb-4">
+      <div role="group" aria-label="Effect" className="grid grid-cols-4 gap-2 mb-4">
         {EFFECT_OVERLAY_PRESETS.map((preset) => {
           const isActive = activeType === preset.id
           return (
             <button
               key={preset.id}
               onClick={() => handleSelect(preset.id)}
+              aria-pressed={isActive}
               className={`flex flex-col items-center gap-1 py-2 rounded-lg transition-all border ${
                 isActive
                   ? 'bg-purple-500/20 border-purple-500 ring-1 ring-purple-500/50 text-purple-300'
                   : 'bg-zinc-800 hover:bg-zinc-700 border-zinc-700 hover:border-purple-500/30 text-zinc-400'
               }`}
             >
-              <span className="text-lg leading-none">{preset.emoji}</span>
+              <span className="text-lg leading-none" aria-hidden>{preset.emoji}</span>
               <span className="text-[10px] leading-tight">{preset.name}</span>
             </button>
           )

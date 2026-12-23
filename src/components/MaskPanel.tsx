@@ -112,6 +112,8 @@ export function MaskPanel({ masks = [], onMasksChange }: MaskPanelProps) {
         {(masks || []).map((mask, index) => (
           <div
             key={mask.id ?? index}
+            role="group"
+            aria-label={`${mask.type} mask ${index + 1}`}
             className="p-3 rounded-lg bg-zinc-800/80 border border-zinc-700 space-y-3"
           >
             <div className="flex justify-between items-center">
@@ -120,6 +122,7 @@ export function MaskPanel({ masks = [], onMasksChange }: MaskPanelProps) {
               </span>
               <button
                 onClick={() => deleteMask(index)}
+                aria-label={`Delete mask ${index + 1}`}
                 className="text-red-400 hover:text-red-300 text-sm"
               >
                 Delete

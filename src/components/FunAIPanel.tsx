@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from 'react'
 import { FaceToolsNotice } from './FaceToolsNotice'
 import { Slider } from './Slider'
+import { tabListProps, tabProps } from '../utils/tabs'
 import type { EditState, EmotionType, EmotionSettings, AgeTransformSettings, CelebrityMatch, FaceKeypoint } from '../types'
 
 interface FunAIPanelProps {
@@ -112,10 +113,11 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
 
       <FaceToolsNotice />
 
-      <div className="flex gap-1 mb-4">
+      <div {...tabListProps('Fun AI tools')} className="flex gap-1 mb-4">
         {tabs.map(tab => (
           <button
             key={tab.id}
+            {...tabProps(activeTab === tab.id)}
             onClick={() => setActiveTab(tab.id)}
             className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
               activeTab === tab.id
@@ -123,26 +125,27 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
                 : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
             }`}
           >
-            <span className="mr-1">{tab.icon}</span>
+            <span className="mr-1" aria-hidden>{tab.icon}</span>
             {tab.label}
           </button>
         ))}
       </div>
 
       {activeTab === 'emotions' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2">
+        <div role="tabpanel" aria-label="Emotions" className="space-y-3">
+          <div role="group" aria-label="Emotion" className="grid grid-cols-3 gap-2">
             {EMOTIONS.map(em => (
               <button
                 key={em.type}
                 onClick={() => handleEmotionSelect(em.type)}
+                aria-pressed={emotion.type === em.type}
                 className={`flex flex-col items-center gap-1 py-2.5 px-1 rounded-lg text-xs transition-all ${
                   emotion.type === em.type
                     ? 'bg-purple-600/30 border border-purple-500 text-white'
                     : 'bg-zinc-800 border border-zinc-700 text-zinc-400 hover:bg-zinc-700'
                 }`}
               >
-                <span className="text-lg">{em.icon}</span>
+                <span className="text-lg" aria-hidden>{em.icon}</span>
                 <span>{em.label}</span>
               </button>
             ))}
@@ -172,7 +175,7 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
       )}
 
       {activeTab === 'celebrity' && (
-        <div className="space-y-3">
+        <div role="tabpanel" aria-label="Celebrity" className="space-y-3">
           <p className="text-xs text-zinc-400">Analyze your face to find celebrity lookalikes based on facial geometry.</p>
 
           <button
@@ -222,7 +225,7 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
           )}
 
           {celebrityResults && celebrityResults.length === 0 && (
-            <div className="text-center py-4 text-zinc-500 text-xs">
+            <div role="alert" className="text-center py-4 text-zinc-500 text-xs">
               No face detected. Please upload a clear face photo.
             </div>
           )}
@@ -230,7 +233,7 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
       )}
 
       {activeTab === 'age' && (
-        <div className="space-y-3">
+        <div role="tabpanel" aria-label="Age" className="space-y-3">
           <div className="flex items-center justify-between text-xs text-zinc-400 mb-1">
             <span>Younger</span>
             <span>Current</span>

@@ -1,4 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react'
+import { createPortal } from 'react-dom'
+import { useDialog } from '../utils/useDialog'
 
 interface CompareSliderProps {
   canvasRef: React.RefObject<HTMLCanvasElement | null>
@@ -11,8 +13,11 @@ interface CompareSliderProps {
 export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: CompareSliderProps) {
   const [position, setPosition] = useState<number>(50)
   const [images, setImages] = useState<{ edited: string; original: string } | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const isDragging = useRef<boolean>(false)
+
+  useDialog(panelRef, onClose)
 
   useEffect(() => {
     if (!visible) return
@@ -56,22 +61,18 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
     isDragging.current = false
   }, [])
 
-  useEffect(() => {
-    if (!visible) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [visible, onClose])
+  return createPortal(
+    <div
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Compare original and edited photo"
+      tabIndex={-1}
+      className="fixed inset-0 z-[60] flex items-center justify-center outline-none"
+    >
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
 
-  if (!visible || !images) return null
-
-  return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center">
-      <div className="absolute inset-0 bg-zinc-950/90" onClick={onClose} />
-
-      <div
+      {images && <div
         ref={containerRef}
         className="relative select-none overflow-hidden rounded-lg shadow-2xl"
         style={{ touchAction: 'none' }}
@@ -80,6 +81,17 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
       >
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={5}
+          value={position}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPosition(Number(e.target.value))}
+          aria-label="How much of the original to show"
+          aria-valuetext={`${Math.round(position)}% original`}
+          className="sr-only peer"
+        />
         <img
           src={images.edited}
           alt="Edited"
@@ -96,7 +108,7 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
         />
 
         <div
-          className="absolute top-0 bottom-0 w-0.5 bg-white/90 pointer-events-none"
+          className="group absolute top-0 bottom-0 w-0.5 bg-white/90 pointer-events-none peer-focus-visible:w-1.5 peer-focus-visible:bg-indigo-300"
           style={{ left: `${position}%`, transform: 'translateX(-50%)' }}
         >
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white shadow-lg flex items-center justify-center pointer-events-none">
@@ -113,15 +125,17 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
         <div className="absolute top-3 right-3 px-2 py-1 rounded bg-black/60 text-white text-xs font-medium pointer-events-none">
           Edited
         </div>
-      </div>
+      </div>}
 
       <button
         onClick={onClose}
-        className="absolute top-14 right-4 z-50 w-9 h-9 flex items-center justify-center rounded-full bg-zinc-800/80 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors text-lg"
+        aria-label="Close"
+        className="absolute dialog-corner z-50 w-10 h-10 flex items-center justify-center rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors text-lg"
         title="Close (Esc)"
       >
         ×
       </button>
-    </div>
+    </div>,
+    document.body
   )
 }

@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { useDialog } from '../utils/useDialog'
 
 interface OnboardingTourProps {
   active: boolean
@@ -90,7 +92,8 @@ function getSteps(): TourStep[] {
 }
 
 function findElement(target: string): Element | null {
-  return document.querySelector(`[data-tour="${target}"]`)
+  // The desktop and phone layouts are both in the page; one of them is hidden
+  return [...document.querySelectorAll(`[data-tour="${target}"]`)].find((el) => el.getClientRects().length > 0) ?? null
 }
 
 function getScrollableParent(el: Element): Element | null {
@@ -101,6 +104,34 @@ function getScrollableParent(el: Element): Element | null {
     p = p.parentElement
   }
   return null
+}
+
+/** The card for one step. Mounted afresh for each, so the new step gets focus and is read out. */
+function TourCard({ title, style, onSkip, onNext, children }: {
+  title: string
+  style: React.CSSProperties
+  onSkip: () => void
+  onNext: () => void
+  children: ReactNode
+}): React.JSX.Element {
+  const cardRef = useRef<HTMLDivElement>(null)
+  useDialog(cardRef, onSkip)
+
+  return (
+    <div
+      ref={cardRef}
+      style={style}
+      className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-5 outline-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      aria-describedby="tour-description"
+      tabIndex={-1}
+      onKeyDown={(e: React.KeyboardEvent) => { if (e.key === 'ArrowRight') onNext() }}
+    >
+      {children}
+    </div>
+  )
 }
 
 export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
@@ -129,14 +160,15 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
       return
     }
 
+    const behavior: ScrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
     const scrollParent = getScrollableParent(el)
     if (scrollParent) {
       const parentRect = scrollParent.getBoundingClientRect()
       const elRect = el.getBoundingClientRect()
       const scrollOffset = elRect.top - parentRect.top + scrollParent.scrollTop
-      scrollParent.scrollTo({ top: Math.max(0, scrollOffset - 30), behavior: 'smooth' })
+      scrollParent.scrollTo({ top: Math.max(0, scrollOffset - 30), behavior })
     }
-    el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+    el.scrollIntoView({ behavior, block: 'nearest', inline: 'nearest' })
 
     timerRef.current = setTimeout(() => {
       const r = el.getBoundingClientRect()
@@ -175,19 +207,6 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
   }, [stepIdx, locateAndShow])
 
   useEffect(() => {
-    if (!active) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') done()
-      if (e.key === 'ArrowRight' || e.key === 'Enter') {
-        if (stepIdx >= steps.length - 1) done()
-        else next()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [active, done, next, stepIdx, steps.length])
-
-  useEffect(() => {
     if (!active || !show) return
     const refresh = () => {
       const s = getSteps()
@@ -209,7 +228,6 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
 
   const currentStep = steps[stepIdx]
   const isLast = stepIdx === steps.length - 1
-  const mobile = isMobile()
 
   const spot: React.CSSProperties = {
     position: 'fixed',
@@ -224,42 +242,29 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
     transition: 'all 0.3s ease',
   }
 
-  const tw = 340
+  const tw = Math.min(340, window.innerWidth - 24)
   const cx = spotRect.left + spotRect.width / 2
   const tLeft = Math.max(12, Math.min(cx - tw / 2, window.innerWidth - tw - 12))
 
   const tip: React.CSSProperties = { position: 'fixed', zIndex: 72, maxWidth: tw, width: tw }
   let arrow: 'top' | 'bottom' = 'top'
 
-  if (mobile) {
-    tip.left = tLeft
-    tip.bottom = window.innerHeight - (spotRect.top - PAD - GAP - 10)
-    arrow = 'bottom'
+  const below = window.innerHeight - (spotRect.bottom + PAD)
+  tip.left = tLeft
+  if (below > 220) {
+    tip.top = spotRect.bottom + PAD + GAP
   } else {
-    const below = window.innerHeight - (spotRect.bottom + PAD)
-    if (below > 220) {
-      tip.left = tLeft
-      tip.top = spotRect.bottom + PAD + GAP
-      arrow = 'top'
-    } else {
-      tip.left = tLeft
-      tip.bottom = window.innerHeight - (spotRect.top - PAD) + GAP
-      arrow = 'bottom'
-    }
+    tip.bottom = window.innerHeight - (spotRect.top - PAD) + GAP
+    arrow = 'bottom'
   }
 
   const arrowX = Math.max(20, Math.min(cx - tLeft, tw - 20))
 
-  return (
+  return createPortal(
     <>
       <div className="fixed inset-0 z-[70]" onClick={(e) => e.stopPropagation()} aria-hidden />
       <div style={spot} aria-hidden />
-      <div
-        style={tip}
-        className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-5"
-        role="dialog"
-        aria-label={currentStep.title}
-      >
+      <TourCard key={stepIdx} title={currentStep.title} style={tip} onSkip={done} onNext={isLast ? done : next}>
         {arrow === 'top' && (
           <div
             className="absolute -top-2 w-4 h-4 bg-zinc-900 border-l border-t border-zinc-700 rotate-45"
@@ -291,8 +296,8 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
           </span>
         </div>
 
-        <h3 className="text-base font-semibold text-white mb-1.5">{currentStep.title}</h3>
-        <p className="text-sm text-zinc-400 leading-relaxed mb-5">{currentStep.description}</p>
+        <h2 className="text-base font-semibold text-white mb-1.5">{currentStep.title}</h2>
+        <p id="tour-description" className="text-sm text-zinc-400 leading-relaxed mb-5">{currentStep.description}</p>
 
         <div className="flex items-center justify-between">
           <button onClick={done} className="text-sm text-zinc-500 hover:text-zinc-300 transition-colors">
@@ -305,7 +310,8 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
             {isLast ? 'Get Started!' : 'Next'}
           </button>
         </div>
-      </div>
-    </>
+      </TourCard>
+    </>,
+    document.body
   )
 }

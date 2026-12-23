@@ -55,6 +55,8 @@ export function ChannelMixerPanel({ editState, applyChange }: ChannelMixerPanelP
                   <span className="text-[10px] text-zinc-500 w-8 shrink-0">{LABELS[src]}</span>
                   <input
                     type="range"
+                    aria-label={`${LABELS[src]} in ${ch} output`}
+                    aria-valuetext={`${cm[ch]?.[src] ?? (src === ch[0] ? 100 : 0)}%`}
                     min="-100"
                     max="200"
                     value={cm[ch]?.[src] ?? (src === ch[0] ? 100 : 0)}
@@ -71,6 +73,7 @@ export function ChannelMixerPanel({ editState, applyChange }: ChannelMixerPanelP
         ))}
         <button
           onClick={reset}
+          aria-label="Reset channel mixer"
           className="w-full py-1.5 text-xs text-zinc-500 hover:text-zinc-300 bg-zinc-800/60 hover:bg-zinc-800 rounded-lg transition-colors"
         >
           Reset

@@ -15,12 +15,12 @@ export function ShapeList({ editState, applyChange, applyNestedSliderChange }: P
   return (
     <div className="space-y-3 max-h-64 overflow-y-auto mt-4">
       {shapes.map((shape, i) => (
-        <div key={shape.id ?? i} className="bg-zinc-800/50 rounded-lg p-2 space-y-2">
+        <div key={shape.id ?? i} role="group" aria-label={`${shape.type === 'sticker' ? `${shape.emoji || ''} sticker` : shape.type?.replace('-', ' ')} ${i + 1}`} className="bg-zinc-800/50 rounded-lg p-2 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs text-zinc-400 capitalize flex items-center gap-1">
               {shape.type === 'sticker' ? `${shape.emoji || ''} Sticker` : shape.type?.replace('-', ' ')}
             </span>
-            <button onClick={() => removeShape(i)} className="text-red-400 hover:text-red-300 text-sm">
+            <button onClick={() => removeShape(i)} aria-label="Delete" className="px-2 pointer-coarse:px-4 text-red-400 hover:text-red-300 text-sm">
               ×
             </button>
           </div>
@@ -28,6 +28,7 @@ export function ShapeList({ editState, applyChange, applyNestedSliderChange }: P
             <span className="text-[10px] text-zinc-500 w-8">Size</span>
             <input
               type="range"
+              aria-label="Size"
               min={10}
               max={300}
               value={shape.size ?? 40}
@@ -41,6 +42,7 @@ export function ShapeList({ editState, applyChange, applyNestedSliderChange }: P
               <span className="text-[10px] text-zinc-500 w-8">Color</span>
               <input
                 type="color"
+                aria-label="Color"
                 value={shape.color ?? '#ffffff'}
                 onChange={(e: ChangeEvent<HTMLInputElement>) => updateShape(i, { color: e.target.value })}
                 className="w-7 h-7 rounded cursor-pointer"

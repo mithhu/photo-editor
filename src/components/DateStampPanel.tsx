@@ -51,10 +51,12 @@ export function DateStampPanel({ dateStamp, onUpdate }: DateStampPanelProps) {
         <h3 className="text-sm font-semibold text-zinc-300">Date Stamp</h3>
         <button
           onClick={toggle}
+          aria-label="Date stamp on/off"
+          aria-pressed={dateStamp.enabled}
           className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
             dateStamp.enabled
               ? 'bg-purple-600 text-white'
-              : 'bg-zinc-700 text-zinc-400'
+              : 'bg-zinc-700 text-zinc-300'
           }`}
         >
           {dateStamp.enabled ? 'ON' : 'OFF'}
@@ -67,11 +69,12 @@ export function DateStampPanel({ dateStamp, onUpdate }: DateStampPanelProps) {
       {/* Style presets */}
       <div className="space-y-1.5">
         <p className="text-[10px] text-zinc-500">Style:</p>
-        <div className="grid grid-cols-3 gap-1">
+        <div role="group" aria-label="Stamp style" className="grid grid-cols-3 gap-1">
           {STAMP_STYLES.map((s) => (
             <button
               key={s.id}
               onClick={() => update({ enabled: true, style: s.id })}
+              aria-pressed={dateStamp.enabled && dateStamp.style === s.id}
               className={`p-2 rounded-lg text-left transition-colors ${
                 dateStamp.style === s.id && dateStamp.enabled
                   ? 'bg-purple-500/20 border border-purple-500'
@@ -90,11 +93,12 @@ export function DateStampPanel({ dateStamp, onUpdate }: DateStampPanelProps) {
           {/* Format */}
           <div>
             <p className="text-[10px] text-zinc-500 mb-1">Content:</p>
-            <div className="flex gap-1 flex-wrap">
+            <div role="group" aria-label="Stamp content" className="flex gap-1 flex-wrap">
               {FORMAT_OPTIONS.map((f) => (
                 <button
                   key={f.id}
                   onClick={() => update({ format: f.id })}
+                  aria-pressed={dateStamp.format === f.id}
                   className={`px-2 py-1 text-[10px] rounded-md transition-colors ${
                     dateStamp.format === f.id
                       ? 'bg-indigo-600 text-white'
@@ -113,18 +117,20 @@ export function DateStampPanel({ dateStamp, onUpdate }: DateStampPanelProps) {
               value={dateStamp.text}
               onChange={(e) => update({ text: e.target.value })}
               placeholder="Your text here..."
-              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-200 placeholder-zinc-600 outline-none focus:border-purple-500"
+              aria-label="Stamp text"
+              className="w-full bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-1.5 text-sm text-zinc-200 placeholder-zinc-400 outline-none focus:border-purple-500"
             />
           )}
 
           {/* Position */}
           <div>
             <p className="text-[10px] text-zinc-500 mb-1">Position:</p>
-            <div className="grid grid-cols-2 gap-1">
+            <div role="group" aria-label="Stamp position" className="grid grid-cols-2 gap-1">
               {POSITIONS.map((p) => (
                 <button
                   key={p.id}
                   onClick={() => update({ position: p.id })}
+                  aria-pressed={dateStamp.position === p.id}
                   className={`px-2 py-1.5 text-[10px] rounded-md transition-colors ${
                     dateStamp.position === p.id
                       ? 'bg-indigo-600 text-white'
@@ -140,12 +146,14 @@ export function DateStampPanel({ dateStamp, onUpdate }: DateStampPanelProps) {
           {/* Color */}
           <div>
             <p className="text-[10px] text-zinc-500 mb-1">Color:</p>
-            <div className="flex gap-1.5">
+            <div role="group" aria-label="Stamp color" className="flex gap-1.5">
               {STAMP_COLORS.map((c) => (
                 <button
                   key={c.color}
                   onClick={() => update({ color: c.color })}
-                  className={`w-7 h-7 rounded-full border-2 transition-colors ${
+                  aria-label={c.label}
+                  aria-pressed={dateStamp.color === c.color}
+                  className={`dot w-7 h-7 pointer-coarse:w-9 pointer-coarse:h-9 rounded-full border-2 transition-colors ${
                     dateStamp.color === c.color ? 'border-white' : 'border-zinc-600'
                   }`}
                   style={{ backgroundColor: c.color }}

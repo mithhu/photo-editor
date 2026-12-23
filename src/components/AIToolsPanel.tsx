@@ -1,4 +1,5 @@
 import { useState, useRef, useMemo, type RefObject, type ChangeEvent } from 'react'
+import { tabListProps, tabProps } from '../utils/tabs'
 import { removeBackground } from '../utils/backgroundRemoval'
 import {
   SOLID_COLORS, GRADIENT_PRESETS, SCENE_PRESETS,
@@ -187,7 +188,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           <h3 className="text-sm font-semibold text-zinc-300 mb-2">Replace Background</h3>
           <p className="text-[10px] text-zinc-500 mb-3">Choose a new background for your image.</p>
 
-          <div className="flex gap-1 mb-3">
+          <div {...tabListProps('Kind of background')} className="flex gap-1 mb-3">
             {([
               { id: 'solid' as const, label: 'Solid' },
               { id: 'gradient' as const, label: 'Gradient' },
@@ -196,6 +197,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             ]).map((tab) => (
               <button
                 key={tab.id}
+                {...tabProps(bgReplaceTab === tab.id)}
                 onClick={() => setBgReplaceTab(tab.id)}
                 className={`flex-1 py-1.5 text-xs rounded-lg font-medium transition-colors ${
                   bgReplaceTab === tab.id ? 'bg-purple-600 text-white' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
@@ -217,6 +219,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                     onClick={() => applyBgReplace('solid', c.color)}
                     disabled={busy}
                     title={c.name}
+                    aria-label={c.name}
                     className="w-full aspect-square rounded-lg border-2 border-zinc-700 hover:border-purple-500 transition-colors disabled:opacity-50"
                     style={{ backgroundColor: c.color }}
                   />
@@ -225,6 +228,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               <div className="flex gap-2 items-center">
                 <input
                   type="color"
+                  aria-label="Custom background color"
                   value={customColor}
                   onChange={(e) => setCustomColor(e.target.value)}
                   className="w-8 h-8 rounded cursor-pointer bg-transparent border-0"
@@ -298,6 +302,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                 </div>
                 <input
                   type="range"
+                  aria-label="Blur amount"
+                  aria-valuetext={`${blurAmount}px`}
                   min={5}
                   max={50}
                   step={1}
@@ -363,6 +369,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             </div>
             <input
               type="range"
+              aria-label="Style strength"
+              aria-valuetext={`${Math.round(styleStrength * 100)}%`}
               min={0.1}
               max={1}
               step={0.05}
@@ -383,7 +391,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               >
                 <img
                   src={styleImages[preset.id]}
-                  alt={preset.name}
+                  alt=""
                   className="w-full h-12 object-cover"
                 />
                 <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-1.5 py-1 text-[10px] text-zinc-200 font-medium">
@@ -400,6 +408,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               accept="image/*"
               onChange={handleCustomStyleUpload}
               className="hidden"
+              aria-label="Choose a picture to take the style from"
             />
             <button
               onClick={() => styleFileRef.current?.click()}
@@ -443,6 +452,8 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           </div>
           <input
             type="range"
+            aria-label="Denoise strength"
+            aria-valuetext={`${Math.round(denoiseStrength * 100)}%`}
             min={0.1}
             max={1}
             step={0.05}

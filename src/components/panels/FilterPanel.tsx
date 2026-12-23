@@ -13,14 +13,15 @@ interface FilterPanelProps extends PanelProps {
 export function FilterPanel({ editState, applyChange, previews, previewsLoading, category, onCategoryChange, compact }: FilterPanelProps) {
   return (
     <>
-      <CategoryChips categories={FILTER_CATEGORIES} active={category} onSelect={onCategoryChange} compact={compact} />
-      <div className={compact ? 'flex gap-3 overflow-x-auto pb-1 scrollbar-none' : 'grid grid-cols-3 gap-3'}>
+      <CategoryChips label="Filter categories" categories={FILTER_CATEGORIES} active={category} onSelect={onCategoryChange} compact={compact} />
+      <div role="group" aria-label="Filters" className={compact ? 'flex gap-3 overflow-x-auto pb-1 scrollbar-none' : 'grid grid-cols-3 gap-3'}>
         {FILTER_PRESETS.filter((p) => p.category === 'all' || p.category === category).map((p) => {
           const isActive = editState.preset === p.id
           return (
             <button
               key={p.id}
               onClick={() => applyChange({ preset: p.id })}
+              aria-pressed={isActive}
               className={`flex flex-col items-center ${compact ? 'shrink-0 gap-1' : 'gap-1.5 group'}`}
             >
               <div
@@ -29,7 +30,7 @@ export function FilterPanel({ editState, applyChange, previews, previewsLoading,
                 }`}
               >
                 {previews[p.id] ? (
-                  <img src={previews[p.id]} alt={p.name} className="w-full h-full object-cover" draggable={false} />
+                  <img src={previews[p.id]} alt="" className="w-full h-full object-cover" draggable={false} />
                 ) : (
                   <div className={`w-full h-full ${previewsLoading ? 'animate-pulse' : ''} bg-zinc-700`} />
                 )}

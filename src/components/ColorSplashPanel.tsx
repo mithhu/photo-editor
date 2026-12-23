@@ -47,10 +47,12 @@ export function ColorSplashPanel({ colorSplash, onUpdate, onSliderUpdate }: Colo
         <h3 className="text-sm font-semibold text-zinc-300">Color Splash</h3>
         <button
           onClick={toggle}
+          aria-label="Color splash on/off"
+          aria-pressed={colorSplash.enabled}
           className={`text-[10px] px-2 py-0.5 rounded transition-colors ${
             colorSplash.enabled
               ? 'bg-purple-600 text-white'
-              : 'bg-zinc-700 text-zinc-400'
+              : 'bg-zinc-700 text-zinc-300'
           }`}
         >
           {colorSplash.enabled ? 'ON' : 'OFF'}
@@ -61,11 +63,12 @@ export function ColorSplashPanel({ colorSplash, onUpdate, onSliderUpdate }: Colo
       </p>
 
       {/* Color presets */}
-      <div className="grid grid-cols-4 gap-1.5">
+      <div role="group" aria-label="Color to keep" className="grid grid-cols-4 gap-1.5">
         {HUE_PRESETS.map((p) => (
           <button
             key={p.label}
             onClick={() => setHue(p.hue)}
+            aria-pressed={colorSplash.enabled && Math.abs(colorSplash.hue - p.hue) < 15}
             className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${
               colorSplash.enabled && Math.abs(colorSplash.hue - p.hue) < 15
                 ? 'bg-zinc-700 ring-1 ring-purple-500'
@@ -85,11 +88,13 @@ export function ColorSplashPanel({ colorSplash, onUpdate, onSliderUpdate }: Colo
         <div className="space-y-2">
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] text-zinc-500">Hue</label>
+              <span className="text-[10px] text-zinc-500">Hue</span>
               <span className="text-[10px] text-zinc-500 tabular-nums">{colorSplash.hue}°</span>
             </div>
             <input
               type="range"
+              aria-label="Hue"
+              aria-valuetext={`${colorSplash.hue}°`}
               min={0}
               max={360}
               step={1}
@@ -104,11 +109,13 @@ export function ColorSplashPanel({ colorSplash, onUpdate, onSliderUpdate }: Colo
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] text-zinc-500">Color Range</label>
+              <span className="text-[10px] text-zinc-500">Color Range</span>
               <span className="text-[10px] text-zinc-500 tabular-nums">{colorSplash.range}°</span>
             </div>
             <input
               type="range"
+              aria-label="Color Range"
+              aria-valuetext={`${colorSplash.range}°`}
               min={5}
               max={90}
               step={1}
@@ -119,11 +126,13 @@ export function ColorSplashPanel({ colorSplash, onUpdate, onSliderUpdate }: Colo
           </div>
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] text-zinc-500">Color Boost</label>
+              <span className="text-[10px] text-zinc-500">Color Boost</span>
               <span className="text-[10px] text-zinc-500 tabular-nums">{Math.round(colorSplash.saturation * 100)}%</span>
             </div>
             <input
               type="range"
+              aria-label="Color Boost"
+              aria-valuetext={`${Math.round(colorSplash.saturation * 100)}%`}
               min={0.5}
               max={2}
               step={0.05}

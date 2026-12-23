@@ -12,6 +12,8 @@ export function SelectiveColorPanel({ editState, applyChange, applyNestedSliderC
       <div className={`flex items-center gap-2 ${compact ? 'mb-2' : 'mb-3'}`}>
         <button
           onClick={() => patchGroup(applyChange, 'selectiveColor', { enabled: !enabled })}
+          aria-label="Selective color on/off"
+          aria-pressed={enabled}
           className={`px-3 py-1.5 text-xs rounded-lg transition-colors ${optionClass(enabled, compact)}`}
         >
           {enabled ? 'On' : 'Off'}
@@ -29,6 +31,8 @@ export function SelectiveColorPanel({ editState, applyChange, applyNestedSliderC
             </div>
             <input
               type="range"
+              aria-label="Hue to keep"
+              aria-valuetext={`${hue}°`}
               min={0}
               max={360}
               step={1}

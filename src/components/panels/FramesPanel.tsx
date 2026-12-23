@@ -10,7 +10,7 @@ export function FramesPanel({ editState, applyChange, applyNestedSliderChange, c
 
   return (
     <div className={compact ? 'space-y-3' : ''}>
-      <div className={compact ? PILL_ROW : 'grid grid-cols-4 gap-2 mb-4'}>
+      <div role="group" aria-label="Frame" className={compact ? PILL_ROW : 'grid grid-cols-4 gap-2 mb-4'}>
         {FRAME_PRESETS.map((fp) => (
           <OptionButton
             key={fp.id}
@@ -29,6 +29,7 @@ export function FramesPanel({ editState, applyChange, applyNestedSliderChange, c
             <span className={`text-zinc-400 ${compact ? 'text-xs' : 'text-sm'}`}>Color</span>
             <input
               type="color"
+              aria-label="Frame color"
               value={color || '#ffffff'}
               onChange={(e: ChangeEvent<HTMLInputElement>) => patchGroup(applyNestedSliderChange, 'frame', { color: e.target.value })}
               className="w-8 h-8 rounded cursor-pointer border border-zinc-700"

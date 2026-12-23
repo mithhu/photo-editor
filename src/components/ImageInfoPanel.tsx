@@ -63,10 +63,11 @@ export function ImageInfoPanel({ imageSrc }: ImageInfoPanelProps) {
     <div className="bg-zinc-900/80 rounded-xl border border-zinc-800">
       <button
         onClick={() => setCollapsed((v) => !v)}
+        aria-expanded={!collapsed}
         className="w-full flex items-center justify-between px-4 py-3 text-left"
       >
         <span className="text-sm font-semibold text-zinc-300">Image Info</span>
-        <span className="text-xs text-zinc-500">{collapsed ? '▸' : '▾'}</span>
+        <span className="text-xs text-zinc-500" aria-hidden>{collapsed ? '▸' : '▾'}</span>
       </button>
 
       {!collapsed && dims && (

@@ -49,3 +49,22 @@ export function buildCurveLUT(points: [number, number][]): Uint8Array {
   }
   return lut
 }
+
+/** Move one point, keeping it between its neighbours so the points never swap places */
+export function nudgePoint(points: [number, number][], index: number, dx: number, dy: number): [number, number][] {
+  const min = points[index - 1]?.[0] ?? 0
+  const max = points[index + 1]?.[0] ?? 1
+  return points.map(([x, y], i): [number, number] =>
+    i === index ? [Math.min(max, Math.max(min, x + dx)), Math.min(1, Math.max(0, y + dy))] : [x, y]
+  )
+}
+
+/** Add a point halfway along the widest gap, on the straight line between its neighbours */
+export function addPointInWidestGap(points: [number, number][]): [number, number][] {
+  let at = 1
+  for (let i = 2; i < points.length; i++) {
+    if (points[i][0] - points[i - 1][0] > points[at][0] - points[at - 1][0]) at = i
+  }
+  const [a, b] = [points[at - 1], points[at]]
+  return [...points.slice(0, at), [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ...points.slice(at)]
+}

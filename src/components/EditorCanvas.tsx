@@ -115,6 +115,7 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
         autoFocus
         rows={(t.text || 'Text').split('\n').length}
         title="Enter to finish, Shift+Enter for a new line"
+        aria-label="Text on the photo"
         defaultValue={t.text || 'Text'}
         onFocus={(e: React.FocusEvent<HTMLTextAreaElement>) => { if (e.target.value === 'Text') e.target.select() }}
         onBlur={(e: React.FocusEvent<HTMLTextAreaElement>) => onSave(e.target.value.trim())}
@@ -716,7 +717,9 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   return (
     <div
       ref={containerRef}
-      className="min-w-0 flex-1 min-h-0 relative bg-zinc-900/50 lg:rounded-xl p-2 pb-[72px] lg:p-4 lg:pb-4 overflow-hidden flex items-center justify-center touch-none select-none"
+      role="main"
+      aria-label="Photo"
+      className="min-w-0 flex-1 min-h-0 relative bg-zinc-900/50 lg:rounded-xl p-2 pb-[calc(72px+env(safe-area-inset-bottom,0px))] lg:p-4 lg:pb-4 overflow-hidden flex items-center justify-center touch-none select-none"
       {...pointerProps}
       onPointerDownCapture={handlePointerDownCapture}
       onPointerMove={handlePointerMove}
@@ -742,7 +745,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       )}
       <div
         ref={photoRef}
-        className="relative"
+        className="relative photo-stage"
         style={{
           transform: `scale(${zoom}) translate(${panX}px, ${panY}px)`,
           opacity: loadedSrc === imageSrc ? 1 : 0,
@@ -758,6 +761,8 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         />
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label="Your photo with your edits"
           className="rounded-lg shadow-2xl block"
           style={{ background: '#1a1a1a' }}
         />
