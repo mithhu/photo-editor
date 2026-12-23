@@ -5,11 +5,13 @@
  */
 import { FILTER_PRESETS } from '../constants'
 import type { EditState, FaceKeypoint } from '../types'
-import { renderWithWebGL } from '../utils/webglRenderer'
+import { isWebGLAvailable, type WebGLRenderParams } from '../utils/webglRenderer'
 import { drawFaceLayers, type FaceLayer } from './faceLayer'
+import { gradeInTiles, tileSizesFor } from './gradeTiles'
 import { computeLayout, computeOutputSize, sourceToLayout, type Layout, type Matrix, type OutputSize, type Size } from './layout'
 import { getRenderLimits } from './limits'
 import { processPixels } from './pixelWorkerClient'
+import { RenderError } from './renderError'
 import { getRetouchedSource, sourceSize, type PhotoSource } from './retouch'
 import { drawPatches, type PhotoPatch } from './touchedParts'
 import { drawOverlays, drawPostEffects, type StageContext } from './stages'
@@ -25,6 +27,12 @@ export interface RenderInput {
   beauty?: FaceLayer[] | null
   /** Landmarks in source pixels */
   faceKeypoints?: FaceKeypoint[] | null
+  options?: RenderOptions
+}
+
+export interface RenderOptions {
+  /** Below 1 for a smaller picture, when the full size turned out to be too much */
+  scale?: number
 }
 
 export interface RenderResult {
@@ -91,27 +99,30 @@ export function renderBase(
   /** Retouched parts to show in place of the photo's own */
   patches: PhotoPatch[] = [],
 ): void {
-  canvas.width = Math.max(1, Math.round(layout.width * pixelRatio))
-  canvas.height = Math.max(1, Math.round(layout.height * pixelRatio))
-  const ctx = canvas.getContext('2d')!
-  ctx.imageSmoothingQuality = 'high'
-  ctx.save()
-  ctx.setTransform(canvas.width / layout.width, 0, 0, canvas.height / layout.height, 0, 0)
-  ctx.transform(...toLayout)
-  const { crop } = layout
-  ctx.beginPath()
-  ctx.rect(crop.x, crop.y, crop.w, crop.h)
-  const covers = crop.x <= 0 && crop.y <= 0 && crop.w >= source.w && crop.h >= source.h
-  if (!covers) ctx.clip()
-  ctx.drawImage(photo, 0, 0, source.w, source.h)
-  drawPatches(ctx, patches, source)
-  if (beauty) drawFaceLayers(ctx, beauty, source)
-  ctx.restore()
+  const drawPhoto = (): void => {
+    canvas.width = Math.max(1, Math.round(layout.width * pixelRatio))
+    canvas.height = Math.max(1, Math.round(layout.height * pixelRatio))
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.save()
+    ctx.setTransform(canvas.width / layout.width, 0, 0, canvas.height / layout.height, 0, 0)
+    ctx.transform(...toLayout)
+    const { crop } = layout
+    ctx.beginPath()
+    ctx.rect(crop.x, crop.y, crop.w, crop.h)
+    const covers = crop.x <= 0 && crop.y <= 0 && crop.w >= source.w && crop.h >= source.h
+    if (!covers) ctx.clip()
+    ctx.drawImage(photo, 0, 0, source.w, source.h)
+    drawPatches(ctx, patches, source)
+    if (beauty) drawFaceLayers(ctx, beauty, source)
+    ctx.restore()
+  }
+  drawPhoto()
 
   const filterOps = edits.preset === 'none' ? [] : FILTER_PRESETS.find((p) => p.id === edits.preset)?.ops ?? []
   if (!hasColorWork(edits, filterOps)) return
 
-  const graded = renderWithWebGL(canvas, {
+  const params: WebGLRenderParams = {
     tone: toneFromSliders(edits),
     brightness: edits.brightness,
     contrast: edits.contrast,
@@ -141,10 +152,17 @@ export function renderBase(
     filmGrain: edits.filmGrain,
     tiltShift: edits.tiltShift,
     effectScale: effectScaleFor(pixelRatio),
-  })
-  if (!graded) throw new Error('Could not apply colour edits: graphics acceleration failed at this size')
-  ctx.clearRect(0, 0, canvas.width, canvas.height)
-  ctx.drawImage(graded, 0, 0)
+  }
+  // Graphics memory is often smaller than a large photo, so try smaller and smaller tiles
+  for (const [attempt, tileSize] of tileSizesFor(canvas).entries()) {
+    if (attempt > 0) drawPhoto()
+    if (gradeInTiles(canvas, params, tileSize)) return
+    if (!isWebGLAvailable()) break
+  }
+  if (!isWebGLAvailable()) {
+    throw new RenderError('Colour edits need graphics acceleration, which is switched off or not working in this browser', false)
+  }
+  throw new RenderError('It is too large for this device to apply your colour edits at full size', true)
 }
 
 /** Oil paint, glitch and LUT. Resolves with new pixels for the base canvas. */
@@ -171,10 +189,14 @@ export function getOutputSize(source: Size, edits: EditState, viewport: Size): O
 }
 
 /** Render the edited photo at its own resolution (or the Resize tool's dimensions). */
-export async function renderImage({ source, edits, viewport, beauty, faceKeypoints }: RenderInput): Promise<RenderResult> {
+export async function renderImage({ source, edits, viewport, beauty, faceKeypoints, options }: RenderInput): Promise<RenderResult> {
   const size = sourceSize(source)
   const geometry = computeGeometry(size, edits, viewport)
-  const output = computeOutputSize(geometry.layout, edits.resize, getRenderLimits())
+  const limits = getRenderLimits()
+  const full = computeOutputSize(geometry.layout, edits.resize, limits)
+  const output = options?.scale
+    ? computeOutputSize(geometry.layout, edits.resize, { ...limits, maxDimension: Math.max(full.width, full.height) * options.scale })
+    : full
   const canvas = document.createElement('canvas')
 
   renderBase(canvas, getRetouchedSource(source, edits.retouch), beauty, geometry, edits, output.pixelRatio)

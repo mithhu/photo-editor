@@ -6,7 +6,8 @@ import {
 import { getFaceToolsStatus } from '../utils/faceMesh'
 import type { FaceLayer } from './faceLayer'
 import type { Size } from './layout'
-import { getOutputSize, renderImage } from './renderImage'
+import { getOutputSize, renderImage, type RenderInput, type RenderResult } from './renderImage'
+import { RenderError } from './renderError'
 
 const NO_RESIZE: Resize = { width: 0, height: 0, lockAspect: true }
 
@@ -82,6 +83,18 @@ export async function encodeBatchImage(canvas: HTMLCanvasElement): Promise<Blob>
   return blob
 }
 
+/** For photos whose full size is too much for the graphics card */
+const SMALLER_SCALE = 0.5
+
+async function renderOrShrink(input: RenderInput): Promise<RenderResult> {
+  try {
+    return await renderImage(input)
+  } catch (err) {
+    if (!(err instanceof RenderError) || !err.smallerHelps) throw err
+    return { ...await renderImage({ ...input, options: { scale: SMALLER_SCALE } }), limited: true }
+  }
+}
+
 export interface BatchRender {
   canvas: HTMLCanvasElement
   /** Something to tell people about this photo, such as a missing face */
@@ -115,7 +128,7 @@ export async function renderForBatch(photo: HTMLImageElement, edits: EditState, 
 
   const size: Size = { w: photo.naturalWidth, h: photo.naturalHeight }
   const unsized = getOutputSize(size, { ...edits, resize: NO_RESIZE }, viewport)
-  const { canvas, limited } = await renderImage({
+  const { canvas, limited } = await renderOrShrink({
     source: photo,
     edits: {
       ...edits,
