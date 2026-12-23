@@ -4,14 +4,13 @@ import {
   detectAndCacheKeypoints, hasActiveAge, hasActiveBeauty, hasActiveEmotion, hasActiveMakeup, hasActiveReshape, runBeautyPipeline,
 } from '../utils/beautyPipeline'
 import { getFaceToolsStatus } from '../utils/faceMesh'
+import { isDragged } from '../utils/faceStickerPlacement'
 import type { FaceLayer } from './faceLayer'
 import type { Size } from './layout'
 import { getOutputSize, renderImage, type RenderInput, type RenderResult } from './renderImage'
 import { RenderError } from './renderError'
 
 const NO_RESIZE: Resize = { width: 0, height: 0, lockAspect: true }
-
-const isDragged = (s: EditState['faceStickers'][number]): boolean => s.manualX !== undefined || s.manualY !== undefined
 
 /** The edits without those tied to what is where in the original photo. */
 export function editsForBatch(edits: EditState): EditState {
@@ -21,7 +20,7 @@ export function editsForBatch(edits: EditState): EditState {
     brushStrokes: [],
     customCrop: null,
     cropRatio: edits.cropRatio === 'custom' ? 'original' : edits.cropRatio,
-    faceStickers: (edits.faceStickers ?? []).map((s) => ({ ...s, manualX: undefined, manualY: undefined })),
+    faceStickers: (edits.faceStickers ?? []).map((s) => ({ ...s, photoPosition: undefined, manualX: undefined, manualY: undefined })),
   }
 }
 

@@ -305,6 +305,9 @@ export interface FaceStickerInstance {
   offsetY: number
   scale: number
   rotation: number
+  /** Where it was dragged to, in fractions of the source photo */
+  photoPosition?: { x: number; y: number }
+  /** The same in fractions of the picture as shown, in projects saved by older versions */
   manualX?: number
   manualY?: number
 }

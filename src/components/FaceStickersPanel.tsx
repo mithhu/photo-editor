@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import { tabListProps, tabProps } from '../utils/tabs'
+import { isDragged } from '../utils/faceStickerPlacement'
 import { FACE_STICKER_CATEGORIES, type FaceStickerDef } from '../data/faceStickers'
 import { FaceToolsNotice } from './FaceToolsNotice'
 import type { FaceKeypoint, FaceStickerInstance, EditState } from '../types'
@@ -47,7 +48,7 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
   const resetPosition = useCallback((id: string) => {
     onUpdate({
       faceStickers: faceStickers.map((s) =>
-        s.id === id ? { ...s, manualX: undefined, manualY: undefined } : s
+        s.id === id ? { ...s, photoPosition: undefined, manualX: undefined, manualY: undefined } : s
       ),
     })
   }, [faceStickers, onUpdate])
@@ -132,7 +133,6 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
           </h4>
           <div className="space-y-1.5 max-h-64 overflow-y-auto">
             {faceStickers.map((sticker) => {
-              const isDragged = sticker.manualX !== undefined
               return (
                 <div
                   key={sticker.id}
@@ -145,7 +145,7 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
                     <span className="text-[10px] text-zinc-400 flex-1 truncate">
                       {sticker.stickerId}
                     </span>
-                    {isDragged && (
+                    {isDragged(sticker) && (
                       <button
                         onClick={() => resetPosition(sticker.id)}
                         className="text-[9px] text-purple-400 hover:text-purple-300 transition-colors"

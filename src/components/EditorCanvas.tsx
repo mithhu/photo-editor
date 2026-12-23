@@ -650,10 +650,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         const patch = 'size' in change ? { size: Math.round(clamp(change.size, 10, 300)) } : change
         return { ...s, shapeOverlays: s.shapeOverlays.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
       }
-      const patch = 'size' in change ? { scale: clamp(change.size, 0.2, 4) } : { manualX: change.x, manualY: change.y }
+      const patch = 'size' in change ? { scale: clamp(change.size, 0.2, 4) } : { photoPosition: toSource(change), manualX: undefined, manualY: undefined }
       return { ...s, faceStickers: s.faceStickers.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
     }, options)
-  }, [onApplyChange])
+  }, [onApplyChange, toSource])
 
   const sizeOfDragged = (d: DragState): number => {
     if (d.type === 'text') return textOverlays.find((o) => o.id === d.id)?.fontSize ?? 32

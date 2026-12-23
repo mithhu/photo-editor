@@ -1,6 +1,11 @@
 import type { FaceKeypoint, FaceStickerInstance } from '../types'
 import { FACE_REGIONS } from './faceMesh'
 
+/** True once the user has moved it by hand, so it no longer follows the face */
+export function isDragged({ photoPosition, manualX, manualY }: FaceStickerInstance): boolean {
+  return !!photoPosition || (manualX !== undefined && manualY !== undefined)
+}
+
 export interface StickerPosition {
   x: number
   y: number
@@ -68,11 +73,11 @@ export function computeStickerPosition(
   const faceW = hasFace ? getFaceWidth(keypoints) : 0
   const faceWidthNorm = faceW / imgW
 
-  if (sticker.manualX !== undefined && sticker.manualY !== undefined) {
+  if (isDragged(sticker)) {
     const sizeNorm = hasFace ? faceWidthNorm * sticker.scale : sticker.scale * 0.15
     return {
-      x: sticker.manualX,
-      y: sticker.manualY,
+      x: sticker.photoPosition?.x ?? sticker.manualX ?? 0.5,
+      y: sticker.photoPosition?.y ?? sticker.manualY ?? 0.5,
       size: sizeNorm * imgW,
       rotation: sticker.rotation,
     }
