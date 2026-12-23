@@ -61,6 +61,13 @@ function applyLipstick(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
 
   const feathered = blurCanvas(overlay, 3 * unit)
 
+  // Lips meet teeth at a sharper edge than skin, so the mouth is cut out after the wide blur
+  octx.clearRect(0, 0, overlay.width, overlay.height)
+  drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.innerLips)
+  const lips = feathered.getContext('2d') as OffscreenCanvasRenderingContext2D
+  lips.globalCompositeOperation = 'destination-out'
+  lips.drawImage(blurCanvas(overlay, unit), 0, 0)
+
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'
   ctx.drawImage(feathered, 0, 0)
