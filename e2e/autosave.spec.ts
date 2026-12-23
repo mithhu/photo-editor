@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { choosePhoto, collageButton, discardProject, expect, expectSaved, exportPhoto, openPhoto, previewPicture, restoreButton, restoreProject, slider, startNew, test } from './app'
+import { choosePhoto, collageButton, discardProject, expect, expectSaved, exportPhoto, makeCollage, openPhoto, previewPicture, restoreButton, restoreProject, slider, startNew, test } from './app'
 import { BLUE, largePhoto, plainPhoto, RED } from './photos'
 import { brightness, colorAt, colorDistance, expectSameLook } from './pictures'
 
@@ -46,22 +46,71 @@ test('New and Discard forget the saved photo', async ({ page }) => {
   await expectNothingToRestore(page)
 })
 
-test('two tabs never mix one tab\'s photo with the other\'s edits', async ({ page, context }) => {
+test('work in two tabs is kept separately, and both can be picked up again', async ({ page, context }) => {
   await openPhoto(page, plainPhoto('red.png', 300, 200, RED))
+  await slider(page, 'Brightness').fill('1.2')
   await expectSaved(page)
 
   const other = await context.newPage()
-  await openPhoto(other, plainPhoto('blue.png', 300, 200, BLUE))
+  await other.goto('/')
+  await expect(collageButton(other)).toBeVisible()
+  await expect(restoreButton(other), 'a project open in another tab is not offered').toBeHidden()
+  await choosePhoto(other, plainPhoto('blue.png', 300, 200, BLUE))
   await slider(other, 'Brightness').fill('0.5')
   await expectSaved(other)
 
   await slider(page, 'Brightness').fill('1.3')
   await expectSaved(page)
   const red = colorAt(await previewPicture(page), 0.5, 0.5)
+  await page.close()
+  await other.close()
 
-  const reopened = await context.newPage()
-  await reopened.goto('/')
-  await restoreProject(reopened)
-  await expect(slider(reopened, 'Brightness')).toHaveValue('1.3')
-  expect(colorDistance(colorAt(await previewPicture(reopened), 0.5, 0.5), red)).toBeLessThanOrEqual(1)
+  const first = await context.newPage()
+  await first.goto('/')
+  await expect(restoreButton(first)).toHaveCount(2)
+  await restoreButton(first).first().click()
+  await expect(slider(first, 'Brightness')).toHaveValue('1.3')
+  expect(colorDistance(colorAt(await previewPicture(first), 0.5, 0.5), red)).toBeLessThanOrEqual(1)
+
+  const second = await context.newPage()
+  await second.goto('/')
+  await restoreProject(second)
+  await expect(slider(second, 'Brightness')).toHaveValue('0.5')
+})
+
+test('leaving asks first only while something is unsaved', async ({ page }) => {
+  await openPhoto(page, plainPhoto('red.png', 300, 200, RED))
+  await expectSaved(page)
+  // Browsers only ask on pages that were used
+  await page.keyboard.press('b')
+  await page.keyboard.press('Escape')
+  const questions: string[] = []
+  page.on('dialog', (dialog) => {
+    questions.push(dialog.type())
+    void dialog.dismiss()
+  })
+  await slider(page, 'Brightness').fill('1.3')
+  await page.close({ runBeforeUnload: true })
+  await expect.poll(() => questions).toEqual(['beforeunload'])
+  await expectSaved(page)
+  const closed = page.waitForEvent('close')
+  await page.close({ runBeforeUnload: true })
+  await closed
+  expect(questions).toHaveLength(1)
+})
+
+test('a finished collage does not replace saved work', async ({ page }) => {
+  await openPhoto(page, plainPhoto('red.png', 300, 200, RED))
+  await slider(page, 'Brightness').fill('1.4')
+  await expectSaved(page)
+  await page.reload()
+  await expect(restoreButton(page)).toBeVisible()
+
+  await makeCollage(page, plainPhoto('blue.png', 300, 200, BLUE))
+  await slider(page, 'Contrast').fill('1.2')
+  await expectSaved(page)
+  await page.reload()
+  await expect(restoreButton(page)).toHaveCount(2)
+  await restoreButton(page).last().click()
+  await expect(slider(page, 'Brightness')).toHaveValue('1.4')
 })
