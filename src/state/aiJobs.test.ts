@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAiJobs, type AiJobs } from './aiJobs'
+import type { RetouchOp } from '../types'
+import { createAiJobs, findSubject, type AiJobs } from './aiJobs'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -89,5 +90,23 @@ describe('AI jobs', () => {
     await jobs.run('smart-crop', async () => 1, () => '1 subject')
     jobs.setPhoto('other')
     expect(jobs.getState().outcome).toBeNull()
+  })
+})
+
+describe('the cut-out for the open photo', () => {
+  const heal = (radius: number): RetouchOp => ({ type: 'heal', points: [], dx: 0, dy: 0, radius })
+  const [before, after] = [heal(1), heal(2)]
+  const cutout = { original: 'baked', uses: [{ photo: 'a', baked: [before], subject: 'cut' }, { photo: 'cut', baked: [], subject: 'cut' }] }
+
+  it('fits the versions it was made for, and says which retouching came later', () => {
+    expect(findSubject(cutout, 'cut', [])).toEqual({ subject: 'cut', missing: [] })
+    expect(findSubject(cutout, 'cut', [after])).toEqual({ subject: 'cut', missing: [after] })
+    expect(findSubject(cutout, 'a', [before, after])).toEqual({ subject: 'cut', missing: [after] })
+  })
+
+  it('does not fit other photos, or when its retouching was undone', () => {
+    expect(findSubject(cutout, 'b', [])).toBeNull()
+    expect(findSubject(cutout, 'a', [])).toBeNull()
+    expect(findSubject(null, 'a', [])).toBeNull()
   })
 })

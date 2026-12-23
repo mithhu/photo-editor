@@ -6,6 +6,8 @@
  * only used while the photo it was made from is still the open one.
  */
 import { useSyncExternalStore } from 'react'
+import type { EditState, RetouchOp } from '../types'
+import { retouchSince } from './bakedRetouch'
 
 export type AiJobKind = 'background' | 'replace-background' | 'smart-crop' | 'portrait-crop' | 'style' | 'upscale' | 'denoise'
 
@@ -27,12 +29,27 @@ export interface JobOutcome {
   message: string
 }
 
+/** One version of the photo that a cut-out belongs to */
+export interface CutoutUse {
+  photo: string
+  /** Retouching of `photo` that `subject` already contains */
+  baked: readonly RetouchOp[]
+  /** The photo without its background */
+  subject: string
+}
+
 /** A photo with its background removed, kept so that other backgrounds can be tried */
 export interface Cutout {
-  src: string
+  /** What it was cut out of */
   original: string
-  /** Versions of the photo that this cut-out belongs to */
-  usedIn: string[]
+  uses: CutoutUse[]
+}
+
+/** The cut-out for the photo as it is now, with the retouching it still lacks. Null for other photos, or ones changed since. */
+export function findSubject(cutout: Cutout | null, photo: string | null, retouch: EditState['retouch']): { subject: string; missing: RetouchOp[] } | null {
+  const use = cutout?.uses.find((u) => u.photo === photo)
+  const missing = use ? retouchSince(retouch ?? [], use.baked) : null
+  return use && missing ? { subject: use.subject, missing } : null
 }
 
 export interface AiJobsState {
@@ -54,6 +71,8 @@ export interface AiJobs {
   /** Start a job; ignored while another is running. `apply` returns a message to show, if any. */
   run: <T>(kind: AiJobKind, work: (context: JobContext) => Promise<T>, apply: (result: T) => string | void) => Promise<void>
   cancel: () => void
+  /** True while a tool is making a new version of the photo */
+  isReplacingPhoto: () => boolean
   setCutout: (cutout: Cutout) => void
   /** Tell the jobs which photo is open */
   setPhoto: (src: string | null) => void
@@ -117,6 +136,7 @@ export function createAiJobs(): AiJobs {
       stop()
       update({ running: null, outcome: null })
     },
+    isReplacingPhoto: () => state.running !== null && !KEEPS_PHOTO.includes(state.running.kind),
     setCutout: (cutout) => update({ cutout }),
     setPhoto: (src) => {
       if (src === photo) return

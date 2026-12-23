@@ -91,11 +91,6 @@ function newTextOverlay(): TextOverlay {
   }
 }
 
-/** blob: links stop working once their owner drops them; undo and autosave need the photo itself */
-async function keepPhoto(src: string): Promise<string> {
-  return src.startsWith('blob:') ? toDataUrl(await (await fetch(src)).blob()) : src
-}
-
 export default function App() {
   const [mode, setMode] = useState<'editor' | 'collage' | 'batch'>('editor')
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
@@ -309,14 +304,6 @@ export default function App() {
     dismissSavedProject()
   }
 
-  const handleImageReplace = async (src: string): Promise<void> => {
-    try {
-      replaceImage(await keepPhoto(src))
-    } catch {
-      window.alert('The new version of your photo could not be opened. Please try again.')
-    }
-  }
-
   const closeDialogs = (): void => {
     setShowCompare(false)
     setShowShareModal(false)
@@ -484,7 +471,7 @@ export default function App() {
               historyIndex={historyIndex}
               historyLength={historyLength}
               imageSrc={imageSrc}
-              onImageReplace={handleImageReplace}
+              onImageReplace={replaceImage}
               canvasRef={canvasRef}
               onApplyChange={applyChange}
               onEditSelection={editSelection}
@@ -501,7 +488,7 @@ export default function App() {
             faceKeypoints={faceKeypoints}
             onAddText={addTextOverlay}
             imageSrc={imageSrc}
-            onImageReplace={handleImageReplace}
+            onImageReplace={replaceImage}
             canvasRef={canvasRef}
             onApplyChange={applyChange}
             onEditSelection={editSelection}
