@@ -1,4 +1,5 @@
 import type { ObjectDetection } from '@tensorflow-models/coco-ssd'
+import { downloadError } from './downloadError'
 import { detectFaces, type FaceBox } from './faceCrop'
 
 const isDev: boolean = typeof window !== 'undefined' && window.location.hostname === 'localhost'
@@ -43,7 +44,7 @@ export async function detectSubjects(img: HTMLImageElement, cacheKey: string): P
     console.warn('[SmartCrop] Could not load the object finder:', err)
     const faces = await detectFaces(img, cacheKey).catch(() => [])
     if (faces.length === 0) {
-      throw new Error('The object finder could not be downloaded. Check your connection and try again.')
+      throw downloadError('Smart Crop', err)
     }
     return { predictions: faces.map(boxAroundPerson), facesOnly: true }
   }

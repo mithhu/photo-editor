@@ -26,8 +26,13 @@ export function startServiceWorker(): void {
   // After loading, so that it doesn't slow down the first visit
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js')
-      // A tab from before this file existed can hold a new version back
-      .then((registration) => registration.waiting?.postMessage('ACTIVATE_IF_ALONE'))
+      .then((registration) => {
+        // Tabs from before this file existed hold a new version back. This one doesn't need to.
+        const activate = (): void => registration.waiting?.postMessage('ACTIVATE_IF_ALONE')
+        activate()
+        registration.installing?.addEventListener('statechange', activate)
+        registration.addEventListener('updatefound', () => registration.installing?.addEventListener('statechange', activate))
+      })
       .catch((error: unknown) => console.warn('[Offline] Could not set up:', error))
   })
 }

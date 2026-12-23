@@ -1,5 +1,6 @@
 import type { DetectedFace } from '../types'
 import { getFaces } from './beautyPipeline'
+import { downloadError } from './downloadError'
 
 export interface FaceBox {
   topLeft: [number, number]
@@ -26,8 +27,8 @@ export function boxesFromFaces(faces: DetectedFace[]): FaceBox[] {
 export async function detectFaces(img: HTMLImageElement, cacheKey: string): Promise<FaceBox[]> {
   try {
     return boxesFromFaces(await getFaces(img, cacheKey))
-  } catch {
-    throw new Error('The face finder could not load. Check your connection and try again.')
+  } catch (err) {
+    throw downloadError('The face finder', err)
   }
 }
 

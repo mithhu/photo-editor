@@ -69,7 +69,7 @@ export function AIToolsPanel({ imageSrc, retouch = [], onImageReplace, canvasRef
       async ({ report }) => {
         report('Loading...', 0)
         const original = await bakeRetouch(imageSrc, retouch)
-        return { original, subject: await removeBackground(original, ({ key, percent }) => report(key, percent)) }
+        return { original, subject: await removeBackground(original, report) }
       },
       ({ original, subject }) => {
         replacePhoto(subject)
