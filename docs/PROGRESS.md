@@ -86,7 +86,7 @@
 
 ### AI Features (v1.0)
 - [x] Smart auto-crop — COCO-SSD object detection to find subjects and auto-crop with 15% padding
-- [x] Face detection portrait crop — BlazeFace for fast face detection; 3:4 portrait crop with headroom
+- [x] Face detection portrait crop — uses the same face landmarks as the beauty tools; 3:4 portrait crop with headroom
 - [x] Style transfer — Magenta arbitrary style transfer with 4 built-in presets + custom upload
 - [x] Style strength slider (10–100%) for blending original and stylized output
 - [x] AI Upscale (2x) — UpscalerJS super resolution with progress feedback and model caching
@@ -178,6 +178,7 @@
 - [x] One renderer for preview, export, share and batch (`src/render/`)
 - [x] Exports use the photo's own resolution instead of the screen size
 - [x] Healing and wand edits are non-destructive (`editState.retouch`)
+- [x] Remove tool — paint over something, or select it with the wand, and it is filled from its surroundings
 - [x] Autosave to IndexedDB, with a visible message when saving fails
 - [x] ESLint covers TypeScript; builds fail on type errors
 - [x] Unit tests (Vitest), pre-commit checks and GitHub Actions

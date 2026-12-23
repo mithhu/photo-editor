@@ -12,6 +12,8 @@ import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
+import { useObjectRemoval } from './useObjectRemoval'
+import { RemovalStatus } from './RemovalStatus'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
 import { isOnText, layoutText } from '../render/textLayout'
 import type {
@@ -20,7 +22,7 @@ import type {
   FaceKeypoint,
   BrushStroke,
   HealOp,
-  SelectionOp,
+  SelectionCommand,
 } from '../types'
 
 /** What the rest of the app can ask of the open photo. */
@@ -31,7 +33,7 @@ export interface EditorCanvasHandle {
   /** A photo without edits, but cropped and turned like the preview, to compare it with */
   frameLikePreview: (src: string) => Promise<HTMLCanvasElement>
   /** Apply an edit to the current wand selection */
-  editSelection: (op: SelectionOp) => void
+  editSelection: (op: SelectionCommand) => void
 }
 
 interface EditorCanvasProps {
@@ -42,6 +44,8 @@ interface EditorCanvasProps {
   editState: EditState
   canvasRef: React.RefObject<HTMLCanvasElement | null>
   faceKeypoints?: FaceKeypoint[] | null
+  /** Goes down when the user undoes something */
+  historyIndex: number
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null
   onBeautyProcessingChange?: ((processing: boolean) => void) | null
 }
@@ -138,7 +142,7 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
   )
 }
 
-export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, handleRef, viewportRef, faceKeypoints, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
+export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, handleRef, viewportRef, faceKeypoints, historyIndex, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
   const imageRef = useRef<HTMLImageElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const photoRef = useRef<HTMLDivElement>(null)
@@ -232,6 +236,9 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const s = transformPoint(invert(g.toLayout), { x: p.x * g.layout.width, y: p.y * g.layout.height })
     return { x: s.x / g.source.w, y: s.y / g.source.h }
   }, [])
+
+  const removal = useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, historyIndex, onApplyChange })
+  const { drawPainted, removeSelection } = removal
 
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current
@@ -344,13 +351,15 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       ctx.restore()
     }
 
+    drawPainted(ctx, geometry)
+
     if (selectionMask && selectionSize && drawingMode === 'wand') {
       ctx.save()
       ctx.scale(layout.width / selectionSize.w, layout.height / selectionSize.h)
       drawSelectionOverlay(ctx, new Uint8Array(selectionMask), selectionSize.w, selectionSize.h)
       ctx.restore()
     }
-  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource])
+  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
 
@@ -444,6 +453,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       return canvas
     },
     editSelection: (op) => {
+      if (op === 'remove') {
+        removeSelection()
+        return
+      }
       const g = geometryRef.current
       if (!g || !selectionMask || !selectionSize) return
       const edit = selectionToEdit(op, selectionMask, selectionSize, { w: g.layout.width, h: g.layout.height }, g.toLayout, g.source)
@@ -453,7 +466,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         ...(op === 'erase' ? { selectionMask: null, selectionSize: null } : {}),
       }))
     },
-  }), [editState, cropping, cropRatio, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange])
+  }), [editState, cropping, cropRatio, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange, removeSelection])
 
   /** Screen position → preview position (0-1) */
   const toCanvas = useCallback((at: CanvasPoint): CanvasPoint | null => {
@@ -613,6 +626,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       startHeal(pt)
       return true
     }
+    if (drawingMode === 'remove') {
+      removal.begin(toSource(pt))
+      return true
+    }
     if (drawingMode) {
       currentStrokeRef.current = {
         points: [pt],
@@ -633,7 +650,9 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   const handleDrag = (at: CanvasPoint): void => {
     const pt = toCanvas(at)
     if (!pt) return
-    if (liveHealRef.current) {
+    if (removal.isPainting()) {
+      removal.extend(toSource(pt))
+    } else if (liveHealRef.current) {
       setHealCursor(pt)
       continueHeal(pt)
     } else if (currentStrokeRef.current) {
@@ -657,6 +676,9 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const d = draggingRef.current
     draggingRef.current = null
     if (d?.type === 'text' && !d.moved && !cancelled) setEditingTextId(String(d.id))
+    // A removal has nothing to keep yet, and starting it by accident would be slow
+    if (cancelled) removal.abandon()
+    else removal.finish()
     // A stroke the system interrupts is kept: undo removes it, but nothing could bring it back
     finishHeal()
     finishStroke()
@@ -670,6 +692,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       d.initSize = sizeOfDragged(d)
       return true
     }
+    removal.abandon()
     if (heldMs < ACCIDENTAL_STROKE_MS) {
       currentStrokeRef.current = null
       liveHealRef.current = null
@@ -710,7 +733,8 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
   const cursor = panState === 'moving' ? 'grabbing'
     : panState === 'ready' ? 'grab'
-      : drawingMode === 'heal' && healSource ? 'cell'
+      : drawingMode === 'remove' ? removal.cursor
+        : drawingMode === 'heal' && healSource ? 'cell'
         : drawingMode ? 'crosshair'
           : zoom > 1 ? 'grab' : 'default'
 
@@ -734,6 +758,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
           Your colour edits can&apos;t be shown right now because the graphics card stopped responding. They are safe. Reload the page to see them.
         </p>
       )}
+      <RemovalStatus job={removal.job} onCancel={removal.cancel} onDismiss={removal.dismiss} />
       {loadedSrc !== imageSrc && (
         <div className="absolute inset-0 flex items-center justify-center z-10">
           <div className="text-center">

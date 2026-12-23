@@ -15,7 +15,6 @@ interface Fixtures {
 const MODEL_BLOCKED = /^\[FaceMesh\] Model failed to load/
 
 /** Known bug: zooming with the wheel can't stop the browser from scrolling or zooming too. Remove when fixed. */
-const WHEEL_BUG = /Unable to preventDefault inside passive event listener/
 
 /** Browsers report a request we blocked as an error, naming the other site in the message or as its location */
 function isBlockedRequest(text: string, url: string): boolean {
@@ -28,7 +27,7 @@ export const test = base.extend<Fixtures>({
     const problems: string[] = []
     context.on('weberror', (e) => problems.push(`Page error: ${e.error().stack ?? e.error().message}`))
     context.on('console', (message) => {
-      if (message.type() !== 'error' || [MODEL_BLOCKED, WHEEL_BUG].some((known) => known.test(message.text()))) return
+      if (message.type() !== 'error' || MODEL_BLOCKED.test(message.text())) return
       if (!isBlockedRequest(message.text(), message.location().url)) problems.push(`Console error: ${message.text()}`)
     })
     await context.route((url) => url.hostname !== 'localhost', (route) => route.abort())

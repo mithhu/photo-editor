@@ -22,7 +22,7 @@ import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoSt
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SaveStatus } from './components/SaveStatus'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
-import type { EditState, TextOverlay, FaceKeypoint, SelectionOp } from './types'
+import type { EditState, TextOverlay, FaceKeypoint, SelectionCommand } from './types'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -115,7 +115,7 @@ export default function App() {
     return editorRef.current.renderFull()
   }, [])
   const getOutputSize = useCallback(() => editorRef.current?.getOutputSize() ?? null, [])
-  const editSelection = useCallback((op: SelectionOp) => editorRef.current?.editSelection(op), [])
+  const editSelection = useCallback((op: SelectionCommand) => editorRef.current?.editSelection(op), [])
 
   const {
     imageSrc,
@@ -466,6 +466,7 @@ export default function App() {
             handleRef={editorRef}
             viewportRef={viewportRef}
             faceKeypoints={faceKeypoints}
+            historyIndex={historyIndex}
             onApplyChange={applyChange}
             onBeautyProcessingChange={setBeautyProcessing}
           />

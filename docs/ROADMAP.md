@@ -111,12 +111,12 @@ The editor covers adjustments, crop, colour grading, filters, drawing, retouchin
 
 - [x] **Background removal** — @imgly/background-removal (ONNX, client-side)
 - [x] **Smart auto-crop** — COCO-SSD object detection + bounding box crop with padding
-- [x] **Face detection portrait crop** — BlazeFace model, 3:4 aspect ratio with headroom
+- [x] **Face detection portrait crop** — face landmarks, 3:4 aspect ratio with headroom
 - [x] **Style transfer** — Magenta arbitrary style transfer (4 presets + custom upload + strength)
 - [x] **Upscaling** — UpscalerJS 2x super resolution (client-side, TF.js)
 - [x] **Denoise** — Bilateral-filter-inspired noise reduction with strength control
 - [x] **Auto-enhance** — One-click balance (exposure, contrast, color)
-- [ ] **Object removal** — Inpainting (API or model)
+- [x] **Object removal** — Patch-based inpainting in a web worker, no model
 
 ### 3.2 Smart Suggestions
 
@@ -204,8 +204,7 @@ Ideas to stand out:
 ## Next Priorities (Suggested)
 
 1. **Browser tests** — Compare rendered output with known images
-2. **Object removal** — Inpainting
-3. **Self-host AI models** — No reliance on third-party hosts, better offline use
+2. **Self-host AI models** — No reliance on third-party hosts, better offline use
 
 ---
 

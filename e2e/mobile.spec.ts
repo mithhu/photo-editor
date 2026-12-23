@@ -40,8 +40,7 @@ test('a slider and export work by touch', async ({ page }) => {
   expectSameLook(file, shown)
 })
 
-// Known bug: the mouse events that browsers send after a tap start a heal. Remove `fixme` when fixed.
-test.fixme('a tap with the heal tool picks the source and nothing else', async ({ page }) => {
+test('a tap with the heal tool picks the source and nothing else', async ({ page }) => {
   await openPhoto(page, testPhoto())
   await openMobileTool(page, 'Draw')
   await page.getByRole('button', { name: /heal/i }).tap()

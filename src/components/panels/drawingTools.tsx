@@ -48,6 +48,16 @@ export const DRAWING_TOOLS: DrawingTool[] = [
     clears: { healSource: null },
   },
   {
+    id: 'remove',
+    label: 'Remove',
+    icon: (
+      <>
+        <circle cx="12" cy="12" r="9" strokeDasharray="3 3" />
+        <path d="M9 9l6 6M15 9l-6 6" />
+      </>
+    ),
+  },
+  {
     id: 'blur',
     label: 'Blur',
     icon: (

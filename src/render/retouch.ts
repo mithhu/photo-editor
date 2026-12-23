@@ -1,11 +1,12 @@
 /**
- * Non-destructive retouching. Healing strokes and magic-wand edits are stored
+ * Non-destructive retouching. Healing strokes, removed objects and magic-wand edits are stored
  * in EditState as operations in source-photo coordinates and replayed onto a
  * copy of the photo, so they keep full resolution, survive crop/rotate changes
  * and can be undone like any other edit.
  */
 import type { HealOp, RetouchOp, SelectionEdit, SelectionOp } from '../types'
 import { getRenderLimits } from './limits'
+import { applyRemoval } from './removalPatch'
 import { invert, type Matrix, type Point, type Size } from './layout'
 
 export type PhotoSource = HTMLImageElement | HTMLCanvasElement
@@ -18,14 +19,17 @@ export function sourceSize(source: PhotoSource): Size {
     : { w: source.width, h: source.height }
 }
 
-/** Copy of the photo, scaled down when it exceeds what this device can draw or a smaller size is asked for. */
-export function cloneToCanvas(source: PhotoSource, limit: { scale?: number; maxPixels?: number } = {}): HTMLCanvasElement {
+/** Size a copy of the photo is made at: its own, unless that exceeds what this device can draw or a smaller size is asked for. */
+export function workingSize(source: PhotoSource, limit: { scale?: number; maxPixels?: number } = {}): Size {
   const size = sourceSize(source)
   const { maxDimension, maxPixels: deviceMax } = getRenderLimits()
   const maxPixels = Math.min(deviceMax, limit.maxPixels ?? Infinity)
   const fit = Math.min(limit.scale ?? 1, 1, maxDimension / Math.max(size.w, size.h), Math.sqrt(maxPixels / (size.w * size.h)))
-  const w = Math.max(1, Math.floor(size.w * fit))
-  const h = Math.max(1, Math.floor(size.h * fit))
+  return { w: Math.max(1, Math.floor(size.w * fit)), h: Math.max(1, Math.floor(size.h * fit)) }
+}
+
+export function cloneToCanvas(source: PhotoSource, limit: { scale?: number; maxPixels?: number } = {}): HTMLCanvasElement {
+  const { w, h } = workingSize(source, limit)
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
@@ -82,7 +86,7 @@ export function beginHeal(canvas: HTMLCanvasElement, op: Pick<HealOp, 'dx' | 'dy
   }
 }
 
-function maskToCanvas(mask: Uint8Array, w: number, h: number): HTMLCanvasElement {
+export function maskToCanvas(mask: Uint8Array, w: number, h: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
@@ -138,6 +142,10 @@ export function applyRetouchOp(canvas: HTMLCanvasElement, op: RetouchOp): void {
   if (op.type === 'heal') {
     const session = beginHeal(canvas, op)
     op.points.forEach(session.dab)
+    return
+  }
+  if (op.type === 'remove') {
+    applyRemoval(canvas, op)
     return
   }
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!

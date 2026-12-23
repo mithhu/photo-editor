@@ -1,4 +1,4 @@
-import type { EditState, SelectionOp } from '../../types'
+import type { EditState, SelectionCommand } from '../../types'
 import { featherMask } from '../../utils/magicWand'
 import { Slider } from '../Slider'
 import { SELECTION_ACTIONS } from './config'
@@ -9,7 +9,7 @@ const ACTION_BUTTON = 'py-1.5 text-xs bg-zinc-700 hover:bg-zinc-600 text-zinc-30
 
 interface WandPanelProps extends PanelProps {
   selectionMask: EditState['selectionMask']
-  onEditSelection: (op: SelectionOp) => void
+  onEditSelection: (op: SelectionCommand) => void
 }
 
 /** Magic wand tolerance and the actions for the current selection */
