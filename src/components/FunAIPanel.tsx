@@ -42,7 +42,8 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
       ...prev,
       emotion: { ...prev.emotion, intensity: val }
     })
-    onSliderUpdate ? onSliderUpdate(update) : onUpdate({ emotion: { ...emotion, intensity: val } })
+    if (onSliderUpdate) onSliderUpdate(update)
+    else onUpdate({ emotion: { ...emotion, intensity: val } })
   }, [emotion, onUpdate, onSliderUpdate])
 
   const handleAgeOffset = useCallback((val: number) => {
@@ -50,7 +51,8 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
       ...prev,
       ageTransform: { ...prev.ageTransform, offset: val }
     })
-    onSliderUpdate ? onSliderUpdate(update) : onUpdate({ ageTransform: { ...ageTransform, offset: val } })
+    if (onSliderUpdate) onSliderUpdate(update)
+    else onUpdate({ ageTransform: { ...ageTransform, offset: val } })
   }, [ageTransform, onUpdate, onSliderUpdate])
 
   const handleAgeIntensity = useCallback((val: number) => {
@@ -58,7 +60,8 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
       ...prev,
       ageTransform: { ...prev.ageTransform, intensity: val }
     })
-    onSliderUpdate ? onSliderUpdate(update) : onUpdate({ ageTransform: { ...ageTransform, intensity: val } })
+    if (onSliderUpdate) onSliderUpdate(update)
+    else onUpdate({ ageTransform: { ...ageTransform, intensity: val } })
   }, [ageTransform, onUpdate, onSliderUpdate])
 
   const handleCelebrityAnalyze = useCallback(async () => {

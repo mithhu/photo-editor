@@ -37,7 +37,7 @@ export function LayerPanel({ textOverlays, shapeOverlays, layerVisibility, onReo
       label: s.type === 'sticker' ? `${s.emoji || ''} Sticker` : (s.type?.replace('-', ' ') || 'Shape'),
       icon: s.type === 'sticker' ? (s.emoji || '📎') : (SHAPE_ICONS[s.type || ''] || '●'),
     }))
-    return [...texts, ...shapes].sort((a, b) => (Number(a.id) ?? 0) - (Number(b.id) ?? 0))
+    return [...texts, ...shapes]
   }, [textOverlays, shapeOverlays])
 
   if (!layers.length) return null

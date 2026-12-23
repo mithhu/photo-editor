@@ -1,6 +1,6 @@
-import { useState, useCallback, useRef, type RefObject } from 'react'
+import { useState, useCallback, useMemo, useRef, type RefObject } from 'react'
 import { detectImageMood, type MoodResult } from '../utils/moodDetector'
-import { MOOD_QUOTES, MOOD_LABELS, ALL_MOODS, getQuotesByMood, type MoodCategory, type MoodQuote } from '../data/moodQuotes'
+import { MOOD_LABELS, ALL_MOODS, getQuotesByMood, type MoodCategory, type MoodQuote } from '../data/moodQuotes'
 import type { FaceKeypoint, EditState, TextOverlay } from '../types'
 
 interface MoodQuotesPanelProps {
@@ -27,7 +27,7 @@ export function MoodQuotesPanel({ canvasRef, faceKeypoints, onUpdate, textOverla
   const analyzeTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const activeMood = selectedMood ?? moodResult?.primary ?? null
-  const quotes = activeMood ? getQuotesByMood(activeMood) : []
+  const quotes = useMemo(() => (activeMood ? getQuotesByMood(activeMood) : []), [activeMood])
 
   const analyzeMood = useCallback(() => {
     const canvas = canvasRef.current

@@ -226,9 +226,9 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
 
   const tw = 340
   const cx = spotRect.left + spotRect.width / 2
-  let tLeft = Math.max(12, Math.min(cx - tw / 2, window.innerWidth - tw - 12))
+  const tLeft = Math.max(12, Math.min(cx - tw / 2, window.innerWidth - tw - 12))
 
-  let tip: React.CSSProperties = { position: 'fixed', zIndex: 72, maxWidth: tw, width: tw }
+  const tip: React.CSSProperties = { position: 'fixed', zIndex: 72, maxWidth: tw, width: tw }
   let arrow: 'top' | 'bottom' = 'top'
 
   if (mobile) {
@@ -255,7 +255,6 @@ export function OnboardingTour({ active, onComplete }: OnboardingTourProps) {
       <div className="fixed inset-0 z-[70]" onClick={(e) => e.stopPropagation()} aria-hidden />
       <div style={spot} aria-hidden />
       <div
-        ref={el => { /* noop ref */ }}
         style={tip}
         className="bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl p-5"
         role="dialog"
