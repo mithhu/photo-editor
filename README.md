@@ -44,10 +44,14 @@ pnpm dev          # http://localhost:5173
 | `pnpm lint` | ESLint on all JavaScript and TypeScript |
 | `pnpm typecheck` | TypeScript, without writing files |
 | `pnpm test` | Unit tests (Vitest) |
+| `pnpm test:e2e` | Browser tests (Playwright) on a fresh production build |
 | `pnpm build` | Type check, then production build in `dist/` |
+| `pnpm check:size` | After a build: fails if the JavaScript loaded at startup is over budget |
 | `pnpm preview` | Serve the production build |
 
-Lint, type check and tests run before each commit. GitHub Actions runs them again with a build. Vercel deploys with `pnpm build`.
+Before the first `pnpm test:e2e`, run `pnpm exec playwright install chromium webkit`. To use a Chromium you already have, set `PW_CHROMIUM_PATH` to it and add `--project=desktop --project=mobile`.
+
+Lint, type check and unit tests run before each commit. GitHub Actions runs them again with a build, the size check and the browser tests. Vercel deploys with `pnpm build`.
 
 ## Docs
 

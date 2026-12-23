@@ -1,0 +1,54 @@
+import { closeMobileTool, expect, exportPhoto, openMobileTool, openPhoto, pointOnPreview, previewPicture, slider, test, undoButton } from './app'
+import { testPhoto } from './photos'
+import { brightness, expectSameLook } from './pictures'
+
+const TOOLS = [
+  'Filters', 'Beauty', 'Fun AI', 'Stickers', 'Effects', 'AI', 'Crop', 'Draw',
+  'Quotes', 'Splash', 'Mirror', 'Date', 'Adjust', 'Color', 'Score', 'Resize', 'Frames', 'Layers', 'Templates',
+]
+
+test('every tool opens on a phone', async ({ page }) => {
+  await openPhoto(page, testPhoto())
+  for (const tool of TOOLS) {
+    await test.step(tool, async () => {
+      await openMobileTool(page, tool)
+      const panel = page.locator('.overscroll-contain')
+      await expect(panel).toBeInViewport()
+      await expect(panel.getByRole('button').nth(1), 'the panel has controls').toBeVisible()
+      await closeMobileTool(page)
+      await expect(panel).toBeHidden()
+    })
+  }
+})
+
+test('a slider and export work by touch', async ({ page }) => {
+  await openPhoto(page, testPhoto())
+  const before = await previewPicture(page)
+  await openMobileTool(page, 'Adjust')
+  const control = slider(page, 'Brightness')
+  await control.scrollIntoViewIfNeeded()
+  const box = await control.boundingBox()
+  if (!box) throw new Error('The slider is not on screen')
+  await page.touchscreen.tap(box.x + box.width * 0.7, box.y + box.height / 2)
+  await expect(undoButton(page)).toBeEnabled()
+  await closeMobileTool(page)
+
+  const shown = await previewPicture(page)
+  expect(brightness(shown, 0.2, 0.2)).toBeGreaterThan(brightness(before, 0.2, 0.2) + 10)
+  const file = await exportPhoto(page)
+  expect([file.width, file.height]).toEqual([1200, 800])
+  expectSameLook(file, shown)
+})
+
+// Known bug: the mouse events that browsers send after a tap start a heal. Remove `fixme` when fixed.
+test.fixme('a tap with the heal tool picks the source and nothing else', async ({ page }) => {
+  await openPhoto(page, testPhoto())
+  await openMobileTool(page, 'Draw')
+  await page.getByRole('button', { name: /heal/i }).tap()
+  await closeMobileTool(page)
+  const { x, y } = await pointOnPreview(page, 0.9, 0.25)
+  await page.touchscreen.tap(x, y)
+  // The browser may send mouse events for the same tap a little later
+  await page.waitForTimeout(500)
+  await expect(undoButton(page)).toBeDisabled()
+})

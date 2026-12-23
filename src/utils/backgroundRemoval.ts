@@ -1,4 +1,3 @@
-import { removeBackground as imglyRemoveBackground } from '@imgly/background-removal'
 import { blobToDataUrl } from './photoCanvas'
 
 interface BackgroundRemovalProgress {
@@ -20,7 +19,10 @@ export async function removeBackground(
   }
 
   try {
-    return await blobToDataUrl(await imglyRemoveBackground(imageSrc, config))
+    // Loaded on demand: a normal import puts the library in the first page load
+    const { removeBackground: imglyRemoveBackground } = await import('@imgly/background-removal')
+    const blob = await imglyRemoveBackground(imageSrc, config)
+    return blobToDataUrl(blob)
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     throw new Error(`Background removal failed: ${message}`)
