@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { INITIAL_EDIT_STATE } from '../constants'
-import { applyEdit, createHistory, endGroup, redoStep, replacePhoto, undoStep, type EditHistory } from './history'
+import { applyEdit, createHistory, endGroup, redoStep, replacePhoto, resetAll, undoStep, type EditHistory } from './history'
 
 const start = (): EditHistory => createHistory(INITIAL_EDIT_STATE, 'photo-a')
 const mask = new Uint8Array([1, 0, 1, 0]).buffer
@@ -100,5 +100,25 @@ describe('replacing the photo', () => {
     let h = start()
     for (let i = 0; i < 6; i++) h = replacePhoto(h, String(i).repeat(60_000_000))
     expect(h.past.map((s) => s.imageSrc?.[0])).toEqual(['2', '3', '4'])
+  })
+})
+
+describe('resetting everything', () => {
+  it('is one step that undo brings back', () => {
+    const edited = applyEdit(applyEdit(start(), { brightness: 1.2 }), { rotation: 90, zoom: 2 })
+    const h = resetAll(edited, INITIAL_EDIT_STATE)
+    expect(h.present).toEqual(start().present)
+    expect(h.past).toHaveLength(3)
+    expect(undoStep(h).present.editState).toMatchObject({ brightness: 1.2, rotation: 90 })
+  })
+
+  it('also returns to the original photo', () => {
+    const h = resetAll(replacePhoto(applyEdit(start(), { brightness: 1.2 }), 'photo-b'), INITIAL_EDIT_STATE)
+    expect(h.present).toEqual(start().present)
+    expect(undoStep(h).present).toMatchObject({ imageSrc: 'photo-b', editState: { brightness: 1.2 } })
+  })
+
+  it('adds no step when there is nothing to reset', () => {
+    expect(resetAll(applyEdit(start(), { zoom: 2 }), INITIAL_EDIT_STATE).past).toHaveLength(0)
   })
 })

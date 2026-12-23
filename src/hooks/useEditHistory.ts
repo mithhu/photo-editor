@@ -1,6 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import {
-  applyEdit, createHistory, endGroup, redoStep, replacePhoto, undoStep,
+  applyEdit, createHistory, endGroup, redoStep, replacePhoto, resetAll, undoStep,
   type ApplyOptions, type EditHistory, type EditStateUpdater,
 } from '../state/history'
 import type { EditState } from '../types'
@@ -23,6 +23,7 @@ export interface UseEditHistoryReturn {
   openImage: (src: string | null, original?: string | null, editState?: EditState) => void
   undo: () => void
   redo: () => void
+  /** Remove every edit, including photo changes by AI tools, as one undo step */
   reset: () => void
   canUndo: boolean
   canRedo: boolean
@@ -79,7 +80,7 @@ export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
   const redo = useCallback(() => update(redoStep), [update])
 
   const reset = useCallback(() => {
-    update((h) => createHistory(initialState, h.present.imageSrc, h.originalImageSrc))
+    update((h) => resetAll(h, initialState))
   }, [update, initialState])
 
   return {

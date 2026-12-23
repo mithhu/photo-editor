@@ -22,9 +22,9 @@ import { TransformPanel } from './panels/TransformPanel'
 import { MORE_TABS, PRIMARY_TABS } from './panels/config'
 import { getFeaturePanelProps } from './panels/featurePanelProps'
 import { actionClass } from './panels/panelUtils'
+import { COMPACT_ADJUSTMENT_DEFAULTS } from './panels/resetAdjustments'
 import { usePanelState } from './panels/usePanelState'
 import type { EditorPanelsProps } from './panels/types'
-import { INITIAL_EDIT_STATE } from '../constants'
 
 const HSLPanel = lazy(() => import('./HSLPanel').then((m) => ({ default: m.HSLPanel })))
 const CurvesPanel = lazy(() => import('./CurvesPanel').then((m) => ({ default: m.CurvesPanel })))
@@ -127,7 +127,7 @@ export function MobileBottomTray(props: MobileBottomTrayProps) {
             <div className="flex gap-2 pt-2">
               <button onClick={() => setSubPanel('curves')} className={`flex-1 ${actionClass(true)}`}>Curves</button>
               <button onClick={() => setSubPanel('masks')} className={`flex-1 ${actionClass(true)}`}>Masks</button>
-              <button onClick={() => applyChange(INITIAL_EDIT_STATE)} className={`flex-1 ${actionClass(true)}`}>Reset</button>
+              <button onClick={() => applyChange(COMPACT_ADJUSTMENT_DEFAULTS)} className={`flex-1 ${actionClass(true)}`}>Reset</button>
             </div>
           </div>
         )

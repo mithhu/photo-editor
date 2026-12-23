@@ -116,6 +116,14 @@ export function replacePhoto(history: EditHistory, imageSrc: string): EditHistor
   return push(history, withValidSelection({ ...present, imageSrc }, present), null)
 }
 
+/** Back to the photo as opened, with no edits, as one undo step */
+export function resetAll(history: EditHistory, initial: EditState): EditHistory {
+  const { present, originalImageSrc } = history
+  if (present.imageSrc === null) return history
+  if (present.imageSrc === originalImageSrc) return applyEdit(history, () => initial)
+  return push(history, { imageSrc: originalImageSrc, editState: initial }, null)
+}
+
 export function endGroup(history: EditHistory): EditHistory {
   return history.group === null ? history : { ...history, group: null }
 }

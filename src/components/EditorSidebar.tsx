@@ -42,9 +42,9 @@ import { TonePanel } from './panels/TonePanel'
 import { TransformPanel } from './panels/TransformPanel'
 import { getFeaturePanelProps } from './panels/featurePanelProps'
 import { actionClass } from './panels/panelUtils'
+import { ADJUSTMENT_DEFAULTS } from './panels/resetAdjustments'
 import { usePanelState } from './panels/usePanelState'
 import type { EditorPanelsProps } from './panels/types'
-import { INITIAL_EDIT_STATE } from '../constants'
 
 export interface EditorSidebarProps extends EditorPanelsProps {
   historyIndex: number
@@ -100,7 +100,7 @@ export function EditorSidebar(props: EditorSidebarProps) {
           <GrainPanel {...edit} />
           <SelectiveColorPanel {...edit} />
           <LightLeakPanel {...edit} />
-          <button onClick={() => applyChange(INITIAL_EDIT_STATE)} className={`mt-4 w-full ${actionClass()}`}>
+          <button onClick={() => applyChange(ADJUSTMENT_DEFAULTS)} className={`mt-4 w-full ${actionClass()}`}>
             Reset Adjustments
           </button>
         </PanelCard>
