@@ -274,14 +274,25 @@ function applyMirror(ctx: CanvasRenderingContext2D, mirrorEffect: EditState['mir
       ctx.drawImage(tmp, 0, 0, hw, hh, 0, 0, hw, hh)
       ctx.restore()
     } else if (mirrorEffect.type === 'kaleidoscope') {
-      const cx = hw, cy = hh
-      const r = Math.max(pw, ph)
+      // One slice right of the centre, repeated and mirrored around it. A tall
+      // photo is enlarged so the slice reaches the top and bottom.
+      const cover = Math.max(1, ph / pw)
+      const slice = Math.PI / 4
+      const reach = pw + ph
       for (let i = 0; i < 8; i++) {
+        const mirrored = i % 2 === 1
         ctx.save()
-        ctx.translate(cx, cy)
-        ctx.rotate((i * Math.PI) / 4)
-        if (i % 2 === 1) ctx.scale(-1, 1)
-        ctx.drawImage(tmp, 0, 0, hw, hh, 0, -hh, r, r)
+        ctx.translate(hw, hh)
+        ctx.rotate((mirrored ? i + 1 : i) * slice)
+        if (mirrored) ctx.scale(1, -1)
+        ctx.beginPath()
+        ctx.moveTo(-1, 0)
+        // A little overlap, or hairlines show between the slices
+        ctx.arc(0, 0, reach, -0.002, slice + 0.002)
+        ctx.closePath()
+        ctx.clip()
+        ctx.scale(cover, cover)
+        ctx.drawImage(tmp, -hw, -hh)
         ctx.restore()
       }
     }
