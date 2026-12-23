@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import type { OutputSize, Size } from '../render/layout'
 import { getRenderLimits } from '../render/limits'
-import type { RenderResult } from '../render/renderImage'
+import type { RenderOptions, RenderResult } from '../render/renderImage'
 import { computeExportPlacement, type FitMode } from '../utils/exportGeometry'
 import { encodeExport, type ExportSettings } from '../utils/exportImage'
 import { downloadBlob } from '../utils/shareUtils'
@@ -72,7 +72,7 @@ function errorMessage(err: unknown): string {
 }
 
 interface ExportDialogProps {
-  renderFull: () => Promise<RenderResult>
+  renderFull: (options?: RenderOptions) => Promise<RenderResult>
   /** Changes whenever the photo or its edits do */
   photoVersion: object
   getOutputSize: () => OutputSize | null
@@ -81,7 +81,7 @@ interface ExportDialogProps {
 
 export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose }: ExportDialogProps) {
   // One render serves every choice, until work that was still running changes the photo.
-  const { value: rendered, error: renderError, retry, waitingFor, stopWaiting } = useFinishedPhoto(renderFull, photoVersion)
+  const { value: rendered, error: renderError, retry, retrySmaller, waitingFor, stopWaiting } = useFinishedPhoto(renderFull, photoVersion)
   const [expectedSize] = useState<OutputSize | null>(getOutputSize)
   const [limits] = useState(getRenderLimits)
   const [format, setFormat] = useState<string>('png')
@@ -437,6 +437,7 @@ export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose 
           <div role="alert" className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
             {renderError}
             <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
+            {retrySmaller && <button onClick={retrySmaller} className="ml-2 underline hover:text-red-300">Make it smaller</button>}
           </div>
         )}
 

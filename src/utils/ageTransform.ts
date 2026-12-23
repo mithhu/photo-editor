@@ -2,21 +2,25 @@
  * Face aging and de-aging using MediaPipe face mesh landmarks (468 points)
  * combined with canvas pixel manipulation.
  *
- * Aging effects: face shape warping, wrinkle lines, skin texture noise,
- * desaturation, and hair greying.
+ * Aging effects: face shape warping, wrinkles (placed by ageLines.ts), deeper
+ * lines and pores, duller and uneven skin, and hair greying.
  *
  * De-aging effects: skin smoothing, eye enlargement, tighter jawline,
  * and color boost.
  */
 
 import type { FaceKeypoint, AgeTransformSettings } from '../types'
+import { findCreases, type Crease } from './ageLines'
 import { createSkinMask, smoothingFor } from './beautyFilters'
 import { blurCanvas, boxBlur } from './blur'
 import { tunedRadius, type EffectScale } from './effectScale'
 import { FACE_REGIONS } from './faceMesh'
 import { computeFaceEllipse } from './faceReshape'
-import { findHair, hairAt } from './hairMask'
+import { findHair, hairAt, type HairMask } from './hairMask'
 import { warpPixels } from './warp'
+
+/** Years older from which hair turns grey */
+const FIRST_GREY_HAIR = 8
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v
@@ -94,7 +98,7 @@ function buildAgingDisplacement(
   // A) Widen jawline (sagging)
   const jawPts = FACE_REGIONS.jawline.map(i => keypoints[i]).filter(Boolean)
   if (jawPts.length > 4) {
-    const pushOut = strength * 0.07
+    const pushOut = strength * 0.09
     const sagDown = strength * 0.05
     const padX = rx * 1.3
     const padY = ry * 0.6
@@ -118,7 +122,7 @@ function buildAgingDisplacement(
         // Push outward from center (widen)
         const dx = (x - cx) * pushOut * wt
         // Pull downward (sag)
-        const dy = -Math.max(0, y - cy) * sagDown * wt
+        const dy = Math.max(0, y - cy) * sagDown * wt
 
         const idx = ((y - by0) * bw + (x - bx0)) * 2
         if (idx >= 0 && idx + 1 < dispXY.length) {
@@ -143,7 +147,7 @@ function buildAgingDisplacement(
       lipRy = Math.max(lipRy, Math.abs(p.y - lipCy))
     })
 
-    const thinStrength = strength * 0.03
+    const thinStrength = strength * 0.12
     const padLX = lipRx * 1.4
     const padLY = lipRy * 2.0
 
@@ -163,7 +167,7 @@ function buildAgingDisplacement(
         const wt = edgeFade * edgeFade * (3 - 2 * edgeFade)
 
         // Pull upper lip down and lower lip up (toward center)
-        const dy = (y - lipCy) * thinStrength * wt
+        const dy = -(y - lipCy) * thinStrength * wt
 
         const idx = ((y - by0) * bw + (x - bx0)) * 2
         if (idx >= 0 && idx + 1 < dispXY.length) {
@@ -174,7 +178,7 @@ function buildAgingDisplacement(
   }
 }
 
-/* ── Aging: wrinkle lines ──────────────────────────────────────────── */
+/* ── Aging: wrinkles ──────────────────────────────────────────── */
 
 function computeFaceFrontalityFactor(keypoints: FaceKeypoint[]): number {
   // Estimate how frontal the face is by comparing nose tip x to the midpoint between eye centers.
@@ -194,130 +198,42 @@ function computeFaceFrontalityFactor(keypoints: FaceKeypoint[]): number {
   return clamp(1 - turnRatio, 0, 1)
 }
 
-function drawWrinkleLines(
-  ctx: CanvasRenderingContext2D,
-  keypoints: FaceKeypoint[],
-  strength: number,
-  unit: number
-): void {
-  // Reduce wrinkle intensity proportionally when face is turned
-  const frontality = computeFaceFrontalityFactor(keypoints)
-  const effectiveStrength = strength * frontality
-  const alpha = 0.15 * effectiveStrength
-  if (alpha < 0.002) return
-
-  ctx.save()
-  ctx.strokeStyle = `rgba(0,0,0,${clamp(alpha, 0, 0.4)})`
-  ctx.lineWidth = 1.5 * unit
-  ctx.lineCap = 'round'
-
-  // Forehead wrinkles: horizontal wavy lines between top of head (10) and eyebrows
-  const topPt = keypoints[10]
-  const leftBrow = keypoints[67]
-  const rightBrow = keypoints[297]
-  if (topPt && leftBrow && rightBrow) {
-    const leftAnchor = keypoints[109] || leftBrow
-    const rightAnchor = keypoints[338] || rightBrow
-
-    const browMidY = (leftBrow.y + rightBrow.y) / 2
-    const foreheadH = browMidY - topPt.y
-    if (foreheadH > 5 * unit) {
-      const lineCount = Math.min(4, Math.max(2, Math.round(3 * effectiveStrength)))
-      for (let i = 0; i < lineCount; i++) {
-        const t = (i + 1) / (lineCount + 1)
-        const baseY = topPt.y + foreheadH * t
-
-        const leftX = leftAnchor.x + (leftBrow.x - leftAnchor.x) * 0.3
-        const rightX = rightAnchor.x + (rightBrow.x - rightAnchor.x) * 0.3
-        const midX = (leftX + rightX) / 2
-
-        const wave = foreheadH * 0.03 * Math.sin(i * 1.7)
-
-        ctx.beginPath()
-        ctx.moveTo(leftX, baseY + wave)
-        ctx.quadraticCurveTo(midX, baseY - wave * 1.5, rightX, baseY + wave * 0.8)
-        ctx.stroke()
-      }
-    }
-  }
-
-  // Crow's feet: radiating lines from outer eye corners
-  const leftOuterEye = keypoints[33]
-  const rightOuterEye = keypoints[263]
-  for (const corner of [leftOuterEye, rightOuterEye]) {
-    if (!corner) continue
-    const dir = corner === leftOuterEye ? -1 : 1
-    const lineCount = Math.min(4, Math.max(2, Math.round(3 * effectiveStrength)))
-    const len = dist(keypoints[33] || corner, keypoints[133] || corner) * 0.4
-
-    for (let i = 0; i < lineCount; i++) {
-      const angle = (dir > 0 ? 0 : Math.PI) + (i - (lineCount - 1) / 2) * 0.25
+/** The wrinkles as soft lines; the alpha of a pixel says how deep it is */
+function drawCreases(creases: Crease[], w: number, h: number, frontality: number, softness: number, shift: { x: number; y: number }): Uint8ClampedArray {
+  const lines = document.createElement('canvas')
+  lines.width = w
+  lines.height = h
+  const ctx = lines.getContext('2d')!
+  ctx.lineCap = 'butt'
+  ctx.translate(shift.x, shift.y)
+  for (const { points, width, depth } of creases) {
+    for (let i = 1; i < points.length; i++) {
+      const fade = Math.sin((Math.PI * (i - 0.5)) / (points.length - 1))
+      ctx.strokeStyle = `rgba(0,0,0,${depth * frontality * fade})`
+      ctx.lineWidth = Math.max(0.5, width * (0.4 + 0.6 * fade))
       ctx.beginPath()
-      ctx.moveTo(corner.x, corner.y)
-      ctx.lineTo(
-        corner.x + Math.cos(angle) * len * dir,
-        corner.y + Math.sin(angle) * len * 0.8
-      )
+      ctx.moveTo(points[i - 1].x, points[i - 1].y)
+      ctx.lineTo(points[i].x, points[i].y)
       ctx.stroke()
     }
   }
-
-  // Nasolabial folds: nose sides down to mouth corners
-  const noseLeft = keypoints[129]
-  const noseRight = keypoints[358]
-  const mouthLeft = keypoints[61]
-  const mouthRight = keypoints[291]
-  if (noseLeft && mouthLeft) {
-    const cpx = noseLeft.x - (mouthLeft.x - noseLeft.x) * 0.3
-    const cpy = (noseLeft.y + mouthLeft.y) / 2
-    ctx.beginPath()
-    ctx.moveTo(noseLeft.x, noseLeft.y)
-    ctx.quadraticCurveTo(cpx, cpy, mouthLeft.x, mouthLeft.y)
-    ctx.stroke()
-  }
-  if (noseRight && mouthRight) {
-    const cpx = noseRight.x + (noseRight.x - mouthRight.x) * 0.3
-    const cpy = (noseRight.y + mouthRight.y) / 2
-    ctx.beginPath()
-    ctx.moveTo(noseRight.x, noseRight.y)
-    ctx.quadraticCurveTo(cpx, cpy, mouthRight.x, mouthRight.y)
-    ctx.stroke()
-  }
-
-  // Under-eye lines
-  for (const eyeRegion of [FACE_REGIONS.leftEye, FACE_REGIONS.rightEye]) {
-    const pts = eyeRegion.map(i => keypoints[i]).filter(Boolean)
-    if (pts.length < 6) continue
-
-    const bottomPts = pts.slice(0, Math.ceil(pts.length / 2))
-    bottomPts.sort((a, b) => a.x - b.x)
-
-    // Offset slightly below
-    const offset = 3 * effectiveStrength * unit
-    ctx.beginPath()
-    ctx.moveTo(bottomPts[0].x, bottomPts[0].y + offset)
-    for (let i = 1; i < bottomPts.length; i++) {
-      const prev = bottomPts[i - 1]
-      const cur = bottomPts[i]
-      ctx.quadraticCurveTo(
-        (prev.x + cur.x) / 2,
-        (prev.y + cur.y) / 2 + offset + unit,
-        cur.x,
-        cur.y + offset
-      )
-    }
-    ctx.stroke()
-  }
-
-  ctx.restore()
+  const soft = blurCanvas(lines, softness).getContext('2d') as OffscreenCanvasRenderingContext2D
+  return soft.getImageData(0, 0, w, h).data
 }
 
-/* ── Aging: skin texture (noise + desaturate) ──────────────────────── */
+/* ── Aging: skin ───────────────────────────────────────────────────── */
 
-/** Random values from -1 to 1 with grains of `size` pixels, so they stay visible at any resolution. */
+/** The same value from -1 to 1 for the same spot every time, so the skin does not change between the preview and the file */
+function spotNoise(x: number, y: number): number {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263)
+  n = Math.imul(n ^ (n >>> 13), 1274126177)
+  return ((n ^ (n >>> 16)) >>> 0) / 2147483648 - 1
+}
+
+/** Smooth random values from -1 to 1 with grains of `size` pixels. */
 function createNoise(width: number, height: number, size: number): (x: number, y: number) => number {
-  const columns = Math.ceil(width / size) + 1
-  const grid = Float32Array.from({ length: columns * (Math.ceil(height / size) + 1) }, () => Math.random() * 2 - 1)
+  const columns = Math.ceil(width / size) + 2
+  const grid = Float32Array.from({ length: columns * (Math.ceil(height / size) + 2) }, (_, i) => spotNoise(i % columns, Math.floor(i / columns)))
   return (x, y) => {
     const gx = x / size, gy = y / size
     const x0 = Math.floor(gx), y0 = Math.floor(gy)
@@ -329,41 +245,52 @@ function createNoise(width: number, height: number, size: number): (x: number, y
   }
 }
 
-function applySkinTexture(
-  imageData: ImageData,
-  skinMask: Float32Array,
-  strength: number,
-  unit: number
-): void {
+/** Wrinkles, deeper versions of the lines the person already has, and duller, uneven skin */
+function applyOldSkin(imageData: ImageData, skinMask: Float32Array, keypoints: FaceKeypoint[], strength: number): void {
   const { data, width, height } = imageData
-  const noiseAmp = 12 * strength
-  const desatAmount = clamp(strength * 0.25, 0, 0.5)
-  const noiseAt = createNoise(width, height, unit)
+  const faceWidth = dist(keypoints[234], keypoints[454])
+  const eyes = dist(keypoints[33], keypoints[263]) || 1
+  // Wrinkles on the far side of a turned face are foreshortened, and look pasted on when they are strong
+  const frontality = Math.max(0.35, computeFaceFrontalityFactor(keypoints))
+  const isBare = ({ x, y }: { x: number; y: number }): boolean => (skinMask[Math.round(y) * width + Math.round(x)] ?? 0) > 0.9
+  const creases = findCreases(keypoints, strength).map((crease) => {
+    if (!crease.forehead) return crease
+    // A line along the edge of a fringe looks like a mistake
+    const covered = crease.points.filter((point) => !isBare(point) || !isBare({ x: point.x, y: point.y - faceWidth * 0.05 })).length
+    return { ...crease, depth: crease.depth * Math.max(0, 1 - (2.5 * covered) / crease.points.length) }
+  })
+  const soft = Math.max(0.5, faceWidth * 0.0075)
+  const dark = drawCreases(creases, width, height, frontality, soft, { x: 0, y: 0 })
+  // Skin bulges next to a wrinkle and catches the light there
+  const ridge = faceWidth * 0.024
+  const light = drawCreases(creases, width, height, frontality, soft * 1.5, {
+    x: (-(keypoints[263].y - keypoints[33].y) / eyes) * ridge,
+    y: ((keypoints[263].x - keypoints[33].x) / eyes) * ridge,
+  })
+  const smooth = new Uint8ClampedArray(data)
+  boxBlur(smooth, width, height, Math.max(1, Math.round(faceWidth * 0.018)))
+  const pores = createNoise(width, height, Math.max(1, faceWidth * 0.006))
+  const patches = createNoise(width, height, Math.max(2, faceWidth * 0.05))
 
-  for (let i = 0; i < width * height; i++) {
-    if (!skinMask[i]) continue
-
-    const idx = i * 4
-    let r = data[idx]
-    let g = data[idx + 1]
-    let b = data[idx + 2]
-
-    // Brightness noise
-    const noise = noiseAt(i % width, Math.floor(i / width)) * noiseAmp
-    r = clamp(r + noise, 0, 255)
-    g = clamp(g + noise, 0, 255)
-    b = clamp(b + noise, 0, 255)
-
-    // Desaturate
-    const gray = 0.299 * r + 0.587 * g + 0.114 * b
-    r = r + (gray - r) * desatAmount
-    g = g + (gray - g) * desatAmount
-    b = b + (gray - b) * desatAmount
-
-    const m = skinMask[i]
-    data[idx] = Math.round(data[idx] + (r - data[idx]) * m)
-    data[idx + 1] = Math.round(data[idx + 1] + (g - data[idx + 1]) * m)
-    data[idx + 2] = Math.round(data[idx + 2] + (b - data[idx + 2]) * m)
+  for (let p = 0; p < skinMask.length; p++) {
+    const m = skinMask[p]
+    if (!m) continue
+    const i = p * 4
+    const x = p % width, y = Math.floor(p / width)
+    const detail = 0.299 * (data[i] - smooth[i]) + 0.587 * (data[i + 1] - smooth[i + 1]) + 0.114 * (data[i + 2] - smooth[i + 2])
+    // Lines and pores get deeper; highlights and hard edges stay as they are
+    const deepened = clamp(detail, -20, 5) * 0.8 * strength
+    const uneven = (pores(x, y) * 2 + patches(x, y) * 6) * strength
+    const shade = 1 - (dark[i + 3] / 255) * 0.7 * strength + (light[i + 3] / 255) * 0.14 * strength
+    const r = data[i] * shade + deepened + uneven
+    const g = data[i + 1] * (shade - (1 - shade) * 0.12) + deepened + uneven * 1.2
+    const b = data[i + 2] * (shade - (1 - shade) * 0.18) + deepened + uneven * 1.1
+    // Older skin is a little paler and more yellow
+    const grey = 0.299 * r + 0.587 * g + 0.114 * b
+    const dull = 0.22 * strength
+    data[i] = Math.round(data[i] + (r + (grey - r) * dull - 3 * strength - data[i]) * m)
+    data[i + 1] = Math.round(data[i + 1] + (g + (grey - g) * dull - 2 * strength - data[i + 1]) * m)
+    data[i + 2] = Math.round(data[i + 2] + (b + (grey - b) * dull - 6 * strength - data[i + 2]) * m)
   }
 }
 
@@ -371,14 +298,11 @@ function applySkinTexture(
 
 function applyHairGrey(
   imageData: ImageData,
-  keypoints: FaceKeypoint[],
+  hair: HairMask,
   strength: number
 ): void {
-  const ellipse = computeFaceEllipse(keypoints)
-  if (!ellipse || strength <= 0) return
+  if (strength <= 0) return
   const { data, width, height } = imageData
-  const hair = findHair(data, width, height, keypoints, ellipse)
-  if (!hair) return
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -414,9 +338,9 @@ function applySkinSmooth(
   }
 }
 
-/* ── De-aging: eye enlargement via displacement ────────────────────── */
+/* ── Eye size via displacement: larger when younger, smaller when older ────────────────────── */
 
-function buildEyeEnlargement(
+function buildEyeResize(
   dispXY: Float32Array,
   w: number,
   h: number,
@@ -456,7 +380,7 @@ function buildEyeEnlargement(
         const t = d / radius
         const s = 1 - t
         const wt = s * s * (3 - 2 * s) * scale
-        if (wt <= 0.001) continue
+        if (Math.abs(wt) <= 0.001) continue
 
         const idx = ((y - by0) * bw + (x - bx0)) * 2
         if (idx >= 0 && idx + 1 < dispXY.length) {
@@ -548,6 +472,12 @@ function applyColorBoost(
   }
 }
 
+function keepOffHair(mask: Float32Array, hair: HairMask, width: number, height: number): void {
+  for (let p = 0; p < mask.length; p++) {
+    if (mask[p]) mask[p] *= 1 - hairAt(hair, ((p % width) + 0.5) / width, (Math.floor(p / width) + 0.5) / height)
+  }
+}
+
 /* ── Main entry point ──────────────────────────────────────────────── */
 
 export function applyAgeTransform(
@@ -594,9 +524,10 @@ export function applyAgeTransform(
   if (isAging) {
     // Aging pipeline
     buildAgingDisplacement(dispXY, width, height, keypoints, absStrength, bx0, by0, bw)
+    buildEyeResize(dispXY, width, height, keypoints, -0.6 * absStrength, bx0, by0, bw)
   } else {
     // De-aging pipeline
-    buildEyeEnlargement(dispXY, width, height, keypoints, absStrength, bx0, by0, bw)
+    buildEyeResize(dispXY, width, height, keypoints, absStrength, bx0, by0, bw)
     buildTighterJawline(dispXY, width, height, keypoints, absStrength, bx0, by0, bw)
   }
 
@@ -608,36 +539,20 @@ export function applyAgeTransform(
   }
 
   if (isAging) {
-    const lines = document.createElement('canvas')
-    lines.width = width
-    lines.height = height
-    drawWrinkleLines(lines.getContext('2d')!, keypoints, absStrength, scale.unit)
-    // Only on the photo itself, not where a background was removed
-    wCtx.globalCompositeOperation = 'source-atop'
-    wCtx.drawImage(softenAt(lines, scale.unit), 0, 0)
-    wCtx.globalCompositeOperation = 'source-over'
-
-    // Skin texture noise + desaturation
     const texData = wCtx.getImageData(0, 0, width, height)
-    applySkinTexture(texData, buildSkinMask(width, height, keypoints, scale.unit), absStrength, scale.unit)
-
-    // Hair greying (offset >= 20 means ageStrength >= 0.5 at 100% intensity)
-    if (settings.offset >= 20) {
-      const greyStrength = clamp((settings.offset - 20) / 20, 0, 1) * (settings.intensity / 100)
-      applyHairGrey(texData, keypoints, greyStrength)
-    }
-
+    const skinMask = buildSkinMask(width, height, keypoints, scale.unit)
+    const hair = findHair(texData.data, width, height, keypoints, ellipse)
+    // Wrinkles belong under a fringe, not on it
+    if (hair) keepOffHair(skinMask, hair, width, height)
+    applyOldSkin(texData, skinMask, keypoints, absStrength)
+    if (hair) applyHairGrey(texData, hair, clamp((settings.offset - FIRST_GREY_HAIR) / 24, 0, 1) * (settings.intensity / 100))
     wCtx.putImageData(texData, 0, 0)
   } else {
     // De-aging: smooth skin, boost color
     const smoothData = wCtx.getImageData(0, 0, width, height)
     const skinMask = createSkinMask(smoothData, keypoints, scale) ?? new Float32Array(width * height)
     const hair = findHair(smoothData.data, width, height, keypoints, ellipse)
-    if (hair) {
-      for (let p = 0; p < skinMask.length; p++) {
-        if (skinMask[p]) skinMask[p] *= 1 - hairAt(hair, ((p % width) + 0.5) / width, (Math.floor(p / width) + 0.5) / height)
-      }
-    }
+    if (hair) keepOffHair(skinMask, hair, width, height)
     applySkinSmooth(smoothData, skinMask, absStrength, scale.unit)
     applyColorBoost(smoothData, skinMask, absStrength)
     wCtx.putImageData(smoothData, 0, 0)

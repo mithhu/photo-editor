@@ -11,6 +11,9 @@ export interface PackedPatch {
   pixels: ArrayBuffer
 }
 
+/** Levels out of 255 */
+const CLEARLY_DIFFERENT = 12
+
 /** Keep only the pixels marked in `changed`. Returns null when there are none. */
 export function packPatch(data: Uint8ClampedArray, changed: Uint8Array, w: number, h: number): PackedPatch | null {
   let left = w, top = h, right = -1, bottom = -1, total = 0
@@ -61,6 +64,19 @@ export function unpackPatch({ runs, pixels }: Pick<PackedPatch, 'runs' | 'pixels
     to += size
     from += size
   }
+}
+
+/** How many pixels look clearly different. `before` is the same area without the patch. */
+export function countChanged({ width, height, runs, pixels }: Pick<PackedPatch, 'width' | 'height' | 'runs' | 'pixels'>, before: Uint8ClampedArray): number {
+  const after = before.slice(0, width * height * 4)
+  unpackPatch({ runs, pixels }, after)
+  let count = 0
+  for (let i = 0; i < after.length; i += 4) {
+    let most = 0
+    for (let c = i; c < i + 4; c++) most = Math.max(most, Math.abs(after[c] - before[c]))
+    if (most > CLEARLY_DIFFERENT) count++
+  }
+  return count
 }
 
 export function toRemoveOp(patch: PackedPatch, offset: { x: number; y: number }, photo: { w: number; h: number }): RemoveOp {

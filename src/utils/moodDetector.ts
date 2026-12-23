@@ -11,6 +11,27 @@ function dist(a: { x: number; y: number }, b: { x: number; y: number }): number 
   return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
+/** Mouth width compared to the distance between the outer eye corners, for a mouth at rest */
+const RESTING_WIDTH = 0.56
+
+/**
+ * From -1 (corners of the mouth pulled down) to 1 (broad smile); near 0 for a mouth
+ * at rest. Measured along the face itself, so size and a tilted head make no difference.
+ */
+export function smileScore(kp: { x: number; y: number }[]): number {
+  const forehead = kp[10], chin = kp[152]
+  const faceHeight = dist(forehead, chin)
+  const mouthWidth = dist(kp[61], kp[291])
+  if (!faceHeight || !mouthWidth) return 0
+  const up = { x: (forehead.x - chin.x) / faceHeight, y: (forehead.y - chin.y) / faceHeight }
+  const heightOf = (p: { x: number; y: number }): number => p.x * up.x + p.y * up.y
+  // An open mouth moves the lower lip down, which must not count as raised corners on its own
+  const middle = 0.75 * heightOf(kp[13]) + 0.25 * heightOf(kp[14])
+  const lift = ((heightOf(kp[61]) + heightOf(kp[291])) / 2 - middle) / mouthWidth
+  const stretch = mouthWidth / dist(kp[33], kp[263]) - RESTING_WIDTH
+  return Math.max(-1, Math.min(1, lift * 5 + stretch * 2))
+}
+
 interface FaceExpression {
   smileScore: number
   eyeOpenness: number
@@ -21,14 +42,8 @@ interface FaceExpression {
 function analyzeFaceExpression(kp: FaceKeypoint[]): FaceExpression | null {
   if (kp.length < 468) return null
 
-  const leftMouth = kp[61]
-  const rightMouth = kp[291]
-  const upperLip = kp[13]
-  const lowerLip = kp[14]
-  const noseTip = kp[1]
-
-  const mouthWidth = dist(leftMouth, rightMouth)
-  const mouthHeight = dist(upperLip, lowerLip)
+  const mouthHeight = dist(kp[13], kp[14])
+  const mouthWidth = dist(kp[61], kp[291])
 
   const leftEyeTop = avg(FACE_REGIONS.leftEye.slice(4, 8).map((i) => kp[i]))
   const leftEyeBot = avg(FACE_REGIONS.leftEye.slice(0, 4).map((i) => kp[i]))
@@ -47,11 +62,8 @@ function analyzeFaceExpression(kp: FaceKeypoint[]): FaceExpression | null {
 
   const faceHeight = dist(kp[10], kp[152])
 
-  const mouthCornerY = (leftMouth.y + rightMouth.y) / 2
-  const smileScore = (noseTip.y - mouthCornerY) / faceHeight
-
   return {
-    smileScore: Math.max(-1, Math.min(1, smileScore * 10)),
+    smileScore: smileScore(kp),
     eyeOpenness: eyeOpenness / faceHeight,
     browRaise: browDist / faceHeight,
     mouthOpenness: mouthHeight / mouthWidth,
@@ -132,17 +144,17 @@ export function detectImageMood(
   let expressionLabel = 'neutral'
 
   if (expr) {
-    if (expr.smileScore > 0.15) {
+    if (expr.smileScore > 0.35) {
       scores.happy += 3
       scores.funny += 1.5
       scores.energetic += 1
       expressionLabel = 'smiling'
-    } else if (expr.smileScore > 0.05) {
+    } else if (expr.smileScore > 0.12) {
       scores.happy += 1.5
       scores.chill += 1
       scores.confident += 1
       expressionLabel = 'slight smile'
-    } else if (expr.smileScore < -0.1) {
+    } else if (expr.smileScore < -0.25) {
       scores.sad += 3
       scores.moody += 2
       expressionLabel = 'frowning'
@@ -157,7 +169,7 @@ export function detectImageMood(
       scores.energetic += 2
       scores.funny += 1
       scores.happy += 1
-      expressionLabel = expr.smileScore > 0.05 ? 'laughing' : 'surprised'
+      expressionLabel = expr.smileScore > 0.12 ? 'laughing' : 'surprised'
     }
 
     if (expr.eyeOpenness > 0.06) {

@@ -35,6 +35,7 @@ export const INITIAL_EDIT_STATE: EditState = {
   healSource: null,
   brushColor: '#ffffff',
   brushSize: 5,
+  retouchSize: null,
   brushOpacity: 1,
   hsl: {
     red: { h: 0, s: 0, l: 0 },

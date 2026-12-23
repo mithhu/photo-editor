@@ -8,7 +8,7 @@ const PHOTO_BUDGET = 200_000_000
 
 /** View and tool settings: changing them is not an edit, so undo/redo leaves them alone */
 const VIEW_FIELDS = [
-  'zoom', 'panX', 'panY', 'drawingMode', 'brushColor', 'brushSize', 'brushOpacity',
+  'zoom', 'panX', 'panY', 'drawingMode', 'brushColor', 'brushSize', 'retouchSize', 'brushOpacity',
   'wandTolerance', 'pickedColor', 'healSource', 'selectionMask', 'selectionSize',
 ] as const satisfies readonly (keyof EditState)[]
 

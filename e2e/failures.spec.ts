@@ -43,6 +43,23 @@ test('an export after the graphics card resets still has the photo and its edits
   expectSameLook(file, shown)
 })
 
+test('a photo larger than the graphics card can take is exported at full size', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = Object.getOwnPropertyDescriptor(WebGLRenderingContext.prototype, 'drawingBufferWidth')!
+    Object.defineProperty(WebGLRenderingContext.prototype, 'drawingBufferWidth', {
+      get(this: WebGLRenderingContext) { return Math.min(1100, real.get!.call(this) as number) },
+    })
+  })
+  await openPhoto(page, testPhoto())
+  await slider(page, 'Brightness').fill('1.3')
+  await slider(page, 'Vignette').fill('0.8')
+  const shown = await previewPicture(page)
+
+  const file = await exportPhoto(page)
+  expect([file.width, file.height]).toEqual([1200, 800])
+  expectSameLook(file, shown)
+})
+
 test('without a graphics card, export explains the problem instead of saving a wrong file', async ({ page, problems }) => {
   await controlGpu(page)
   await openPhoto(page, testPhoto())

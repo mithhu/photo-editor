@@ -8,6 +8,7 @@ import { useProjectSave } from './hooks/useProjectSave'
 import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
 import { isEdited } from './state/projectStore'
 import { getPhotoWork } from './state/photoWork'
+import { changeToolSize } from './state/toolSize'
 import { openPhoto, toDataUrl } from './utils/openPhoto'
 import { useFaceToolsRecovery } from './hooks/useFaceTools'
 import { aiJobs } from './state/aiJobs'
@@ -24,6 +25,7 @@ import { SavedProjects } from './components/SavedProjects'
 import { UpdateNotice } from './components/UpdateNotice'
 import { photoThumbnail } from './utils/photoThumbnail'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
+import type { RenderOptions } from './render/renderImage'
 import type { EditState, TextOverlay, FaceKeypoint, SelectionCommand } from './types'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -106,9 +108,9 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const editorRef = useRef<EditorCanvasHandle | null>(null)
   const viewportRef = useRef<{ w: number; h: number }>({ w: 1000, h: 700 })
-  const renderFull = useCallback(async () => {
+  const renderFull = useCallback(async (options?: RenderOptions) => {
     if (!editorRef.current) throw new Error('The editor is still loading')
-    return editorRef.current.renderFull()
+    return editorRef.current.renderFull(options)
   }, [])
   const getOutputSize = useCallback(() => editorRef.current?.getOutputSize() ?? null, [])
   const editSelection = useCallback((op: SelectionCommand) => editorRef.current?.editSelection(op), [])
@@ -132,10 +134,10 @@ export default function App() {
   } = useEditHistory(INITIAL_EDIT_STATE)
 
   const closeCompare = useCallback(() => setShowCompare(false), [])
-  const frameOriginal = useCallback(async () => {
+  const frameOriginal = useCallback(async (size?: number) => {
     const src = originalImageSrc ?? imageSrc
     if (!editorRef.current || !src) throw new Error('The editor is still loading')
-    return editorRef.current.frameLikePreview(src)
+    return editorRef.current.frameLikePreview(src, size)
   }, [originalImageSrc, imageSrc])
 
   const imageSrcRef = useRef<string | null>(imageSrc)
@@ -201,7 +203,7 @@ export default function App() {
     const toggleTool = (tool: NonNullable<EditState['drawingMode']>, clears: Partial<EditState> = {}): void =>
       applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === tool ? null : tool, ...clears }))
     const resizeBrush = (by: number): void =>
-      applyChange((s: EditState) => ({ ...s, brushSize: Math.max(1, Math.min(50, (s.brushSize ?? 5) + by)) }))
+      applyChange((s: EditState) => changeToolSize(s, by))
     const noSelection = { selectionMask: null, selectionSize: null }
 
     const actions: Record<ShortcutId, () => void> = {
@@ -254,17 +256,7 @@ export default function App() {
     }
     // Another photo may have been opened meanwhile
     if (imageSrcRef.current !== imageSrc) return
-    const { beauty: beautyHint, reshape: reshapeHint, ...adjustments } = analyzeAndEnhance(unedited)
-    applyChange((prev: EditState) => ({
-      ...prev,
-      ...adjustments,
-      beauty: beautyHint
-        ? { ...prev.beauty, ...beautyHint }
-        : prev.beauty,
-      faceReshape: reshapeHint
-        ? { ...prev.faceReshape, ...reshapeHint }
-        : prev.faceReshape,
-    }))
+    applyChange(analyzeAndEnhance(unedited))
     announce('Photo enhanced')
   }
 
@@ -498,7 +490,7 @@ export default function App() {
         )}
         {showBeforeAfter && originalImageSrc && (
           <BeforeAfterCard
-            originalSrc={originalImageSrc}
+            getOriginal={frameOriginal}
             renderFull={renderFull}
             photoVersion={photoVersion}
             onClose={() => setShowBeforeAfter(false)}

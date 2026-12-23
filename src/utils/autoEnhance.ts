@@ -4,7 +4,6 @@
  * stay dark and snow stays bright.
  */
 import { exposeValue, exposureForStops, toneFromSliders, toneGrey } from '../render/toneMath'
-import type { BeautySettings, ReshapeSettings } from '../types'
 import { measureCanvas, type PhotoStats } from './photoStats'
 
 export interface ToneFix {
@@ -16,11 +15,6 @@ export interface ToneFix {
   saturation: number
   vibrance: number
   warmth: number
-}
-
-interface EnhanceResult extends ToneFix {
-  beauty: BeautySettings
-  reshape: ReshapeSettings
 }
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
@@ -90,10 +84,7 @@ export function enhanceTone(stats: PhotoStats): ToneFix {
   }
 }
 
-export function analyzeAndEnhance(unedited: HTMLCanvasElement): EnhanceResult {
-  return {
-    ...enhanceTone(measureCanvas(unedited)),
-    beauty: { smooth: 10, blemish: 10, evenness: 8, brightenEyes: 12, teethWhiten: 8 },
-    reshape: { slimFace: 15, biggerEyes: 10, noseSlim: 5, jawline: 10 },
-  }
+/** Light and colour only: changing someone's face is for the Beauty tools */
+export function analyzeAndEnhance(unedited: HTMLCanvasElement): ToneFix {
+  return enhanceTone(measureCanvas(unedited))
 }

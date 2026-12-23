@@ -6,17 +6,20 @@ import { useCanvasGestures } from '../hooks/useCanvasGestures'
 import { usePreviewSharpness } from '../hooks/usePreviewSharpness'
 import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
+import { suggestRetouchSize, toolSize } from '../state/toolSize'
+import { announce } from '../utils/announce'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
 import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, runBeautyPipeline } from '../utils/beautyPipeline'
 import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
 import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
-import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
+import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderOptions, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, releaseCanvas, releaseRetouched, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
 import { touchedParts, type PhotoPatch } from '../render/touchedParts'
 import { waitForPaint } from '../utils/usePrepared'
 import { useObjectRemoval } from './useObjectRemoval'
 import { RemovalStatus } from './RemovalStatus'
+import { MaskGuide } from './MaskGuide'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
 import { isOnText, layoutText } from '../render/textLayout'
 import type {
@@ -31,10 +34,13 @@ import type {
 /** What the rest of the app can ask of the open photo. */
 export interface EditorCanvasHandle {
   /** The finished photo at full quality, without editing guides */
-  renderFull: () => Promise<RenderResult>
+  renderFull: (options?: RenderOptions) => Promise<RenderResult>
   getOutputSize: () => OutputSize | null
-  /** A photo without edits, but cropped and turned like the preview, to compare it with */
-  frameLikePreview: (src: string) => Promise<HTMLCanvasElement>
+  /**
+   * A photo without edits, but cropped and turned like the preview, to compare it with.
+   * With `size`, the longest side in pixels, it is framed like the finished photo.
+   */
+  frameLikePreview: (src: string, size?: number) => Promise<HTMLCanvasElement>
   /** Apply an edit to the current wand selection */
   editSelection: (op: SelectionCommand) => void
 }
@@ -212,14 +218,15 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
   const {
     cropRatio, textOverlays, shapeOverlays, layerVisibility,
-    drawingMode: mode, brushColor, brushSize, brushOpacity, healSource,
-    selectionMask, selectionSize, wandTolerance, resize, retouch,
-    beauty, faceReshape, makeup, emotion, ageTransform, faceStickers,
+    drawingMode: mode, brushColor, brushOpacity, healSource,
+    selectionMask, selectionSize, wandTolerance, resize, retouch, retouchSize,
+    beauty, faceReshape, makeup, emotion, ageTransform, faceStickers, brushStrokes,
   } = editState
 
   /** The whole photo is shown with the crop frame over it; otherwise the finished crop is */
   const cropping = mode === 'crop' && cropRatio !== 'original'
   const drawingMode = mode === 'crop' ? null : mode
+  const brushSize = toolSize(editState)
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null)
 
   const cropMatrix = useMemo(() => cropToScreen(editState), [editState])
@@ -357,7 +364,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
     // Editing guides below are never part of an export.
     if (drawingMode === 'heal') {
-      const radius = (brushSize ?? 5) * 0.5
+      const radius = brushSize * 0.5
       const at = (p: CanvasPoint): CanvasPoint => ({ x: p.x * layout.width, y: p.y * layout.height })
       const circle = (p: CanvasPoint, color: string, dash: number[]): void => {
         ctx.strokeStyle = color
@@ -409,6 +416,12 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted, sharpness])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
+
+  const needsRetouchSize = retouchSize === null && (drawingMode === 'heal' || drawingMode === 'remove')
+  useEffect(() => {
+    if (!needsRetouchSize || !imageDims || !containerSize) return
+    onApplyChange?.((s) => ({ ...s, retouchSize: suggestRetouchSize(computeLayout(imageDims, s, containerSize)) }))
+  }, [needsRetouchSize, imageDims, containerSize, onApplyChange])
 
   useEffect(() => { redrawRef.current = throttledDraw }, [throttledDraw])
 
@@ -492,7 +505,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   }, [imageSrc])
 
   useImperativeHandle(handleRef, () => ({
-    renderFull: async () => {
+    renderFull: async (options) => {
       const img = imageRef.current
       // After an AI tool, the picture element still holds the old photo for a moment
       if (img && loadedSrcRef.current !== imageSrc) {
@@ -502,21 +515,25 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       }
       await beautyJobRef.current
       if (!img?.naturalWidth || !containerSize) throw new Error('The photo is still loading')
-      return renderImage({ source: img, edits: editState, viewport: containerSize, beauty: beautyResultRef.current, faceKeypoints })
+      return renderImage({ source: img, edits: editState, viewport: containerSize, beauty: beautyResultRef.current, faceKeypoints, options })
     },
     getOutputSize: () => {
       const img = imageRef.current
       return img?.naturalWidth && containerSize ? getOutputSize(sourceSize(img), editState, containerSize) : null
     },
-    frameLikePreview: async (src) => {
+    frameLikePreview: async (src, size) => {
       if (!containerSize) throw new Error('The photo is still loading')
       const img = new Image()
       img.src = src
       await img.decode()
-      const { rotation, flipH, flipV, customCrop, perspective } = cropping ? withoutCrop(editState) : editState
-      const framing: EditState = { ...INITIAL_EDIT_STATE, rotation, flipH, flipV, customCrop, perspective, cropRatio: cropping ? 'original' : cropRatio }
+      const wholePhoto = cropping && !size
+      const { rotation, flipH, flipV, customCrop, perspective } = wholePhoto ? withoutCrop(editState) : editState
+      const framing: EditState = { ...INITIAL_EDIT_STATE, rotation, flipH, flipV, customCrop, perspective, cropRatio: wholePhoto ? 'original' : cropRatio }
       const canvas = document.createElement('canvas')
-      renderBase(canvas, img, null, computeGeometry(sourceSize(img), framing, containerSize), framing, window.devicePixelRatio || 1)
+      const geometry = computeGeometry(sourceSize(img), framing, containerSize)
+      const { width, height, scale } = geometry.layout
+      const ratio = size ? Math.min(size / Math.max(width, height), 1 / scale) : window.devicePixelRatio || 1
+      renderBase(canvas, img, null, geometry, framing, ratio)
       return canvas
     },
     editSelection: (op) => {
@@ -659,10 +676,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         const patch = 'size' in change ? { size: Math.round(clamp(change.size, 10, 300)) } : change
         return { ...s, shapeOverlays: s.shapeOverlays.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
       }
-      const patch = 'size' in change ? { scale: clamp(change.size, 0.2, 4) } : { manualX: change.x, manualY: change.y }
+      const patch = 'size' in change ? { scale: clamp(change.size, 0.2, 4) } : { photoPosition: toSource(change), manualX: undefined, manualY: undefined }
       return { ...s, faceStickers: s.faceStickers.map((item) => (item.id === d.id ? { ...item, ...patch } : item)) }
     }, options)
-  }, [onApplyChange])
+  }, [onApplyChange, toSource])
 
   const sizeOfDragged = (d: DragState): number => {
     if (d.type === 'text') return textOverlays.find((o) => o.id === d.id)?.fontSize ?? 32
@@ -674,8 +691,12 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     const stroke = currentStrokeRef.current
     if (!stroke) return
     currentStrokeRef.current = null
+    if (stroke.tool === 'eraser' && !brushStrokes?.some((s) => s.tool !== 'eraser')) {
+      announce('There are no drawings to erase')
+      return
+    }
     onApplyChange?.((s) => ({ ...s, brushStrokes: [...(s.brushStrokes || []), stroke] }))
-  }, [onApplyChange])
+  }, [onApplyChange, brushStrokes])
 
   const handlePress = (at: CanvasPoint, isTouch: boolean): boolean => {
     const pt = toCanvas(at)
@@ -906,6 +927,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
             onCancel={() => setEditingTextId(null)}
           />
         )}
+        {!mode && <MaskGuide masks={editState.masks} zoom={zoom} onApplyChange={onApplyChange} />}
         <CropOverlay
           cropRegion={cropOverlayRegion!}
           onCropChange={handleCropChange}

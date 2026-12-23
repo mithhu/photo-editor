@@ -112,3 +112,17 @@ test('text hidden while cropping can\'t be dragged', async ({ page }) => {
   // Moving the text would have ended the cropping
   await expect(done).toBeVisible()
 })
+
+test('the eraser takes away drawings but never the photo', async ({ page }) => {
+  await openPhoto(page, testPhoto())
+  await page.keyboard.press('b')
+  for (let i = 0; i < 4; i++) await page.keyboard.press(']')
+  await dragOnPreview(page, [0.05, 0.2], [0.3, 0.2])
+  await page.keyboard.press('e')
+  await dragOnPreview(page, [0.2, 0.1], [0.2, 0.3])
+
+  const file = await exportPhoto(page)
+  expectColor(file, 0.1, 0.2, WHITE)
+  expectColor(file, 0.2, 0.2, RED)
+  expectColor(file, 0.2, 0.12, RED)
+})

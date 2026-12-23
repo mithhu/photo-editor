@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react'
-import type { RenderResult } from '../render/renderImage'
+import type { RenderOptions, RenderResult } from '../render/renderImage'
 import {
   canvasToBlob,
   copyImageToClipboard,
@@ -76,7 +76,7 @@ function CheckIcon(): React.JSX.Element {
 }
 
 interface ShareModalProps {
-  renderFull: () => Promise<RenderResult>
+  renderFull: (options?: RenderOptions) => Promise<RenderResult>
   /** Changes whenever the photo or its edits do */
   photoVersion: object
   onClose: () => void
@@ -89,8 +89,8 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
   const [twitterCopied, setTwitterCopied] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const hasNativeShare = supportsNativeShare()
-  const prepareImage = useCallback(async (): Promise<Blob> => canvasToBlob((await renderFull()).canvas), [renderFull])
-  const { value: image, error: prepareError, retry, waitingFor, stopWaiting } = useFinishedPhoto(prepareImage, photoVersion)
+  const prepareImage = useCallback(async (options: RenderOptions): Promise<Blob> => canvasToBlob((await renderFull(options)).canvas), [renderFull])
+  const { value: image, error: prepareError, retry, retrySmaller, waitingFor, stopWaiting } = useFinishedPhoto(prepareImage, photoVersion)
   const preparing = !image && !prepareError
 
   const handleCopy = async (): Promise<void> => {
@@ -177,6 +177,7 @@ export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }:
         <div role="alert" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
           {prepareError}
           <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
+          {retrySmaller && <button onClick={retrySmaller} className="ml-2 underline hover:text-red-300">Make it smaller</button>}
         </div>
       )}
 

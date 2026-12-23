@@ -2,14 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import type { Point } from '../render/layout'
 import type { Geometry } from '../render/renderImage'
-import { RemovalError, startRemoval, tracePainted, type RemovalJob, type RemovalTarget } from '../render/removeObject'
+import { RemovalError, startRemoval, tracePainted, visibleShare, type RemovalJob, type RemovalTarget } from '../render/removeObject'
 import { getRetouchedSource, selectionToEdit } from '../render/retouch'
 import { setRemoving } from '../state/photoWork'
 import { addRemoval, isRemovalStale, type RemovalContext } from '../state/removal'
 import { aiJobs } from '../state/aiJobs'
+import { toolSize } from '../state/toolSize'
 import type { EditState } from '../types'
 
-export type RemovalProgress = { status: 'running'; fraction: number } | { status: 'failed'; message: string }
+export type RemovalProgress = { status: 'running'; fraction: number } | { status: 'failed' | 'note'; message: string }
 
 interface ObjectRemovalOptions {
   imageRef: React.RefObject<HTMLImageElement | null>
@@ -30,6 +31,9 @@ interface Painted {
 }
 
 const MAX_CURSOR = 120
+/** Screen pixels: a stroke thinner than this that changes a smaller area than this is easily missed */
+const THIN_STROKE = 10
+const BARELY_VISIBLE = 150
 
 function brushCursor(size: number): string {
   const d = Math.max(6, Math.round(size))
@@ -46,7 +50,8 @@ export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, e
   const paintingRef = useRef<boolean>(false)
   const paintedRef = useRef<Painted | null>(null)
   const runningRef = useRef<{ job: RemovalJob; context: RemovalContext } | null>(null)
-  const { retouch, drawingMode, brushSize, selectionMask, selectionSize } = editState
+  const { retouch, drawingMode, selectionMask, selectionSize } = editState
+  const brushSize = toolSize(editState)
 
   const stop = useCallback((message?: string) => {
     runningRef.current?.job.cancel()
@@ -66,15 +71,23 @@ export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, e
       return
     }
     try {
-      const started = startRemoval(getRetouchedSource(img, retouch), target, (fraction) => setJob({ status: 'running', fraction }))
+      const photo = getRetouchedSource(img, retouch)
+      const shown = (geometryRef.current?.layout.scale ?? 1) * zoom
+      const shownPixels = img.naturalWidth * img.naturalHeight * shown * shown
+      const started = startRemoval(photo, target, (fraction) => setJob({ status: 'running', fraction }))
       const current = { job: started, context: { imageSrc, retouch, drawingMode, historyIndex } }
       runningRef.current = current
       setJob({ status: 'running', fraction: 0 })
       started.result.then(
         (op) => {
           if (runningRef.current !== current) return
+          const tooSmall = 'points' in target && target.radius * 2 * img.naturalWidth * shown < THIN_STROKE
+            && visibleShare(photo, op) * shownPixels < BARELY_VISIBLE
           onApplyChange?.((s) => addRemoval(s, op, retouch, 'selection' in target))
           stop()
+          if (tooSmall) {
+            setJob({ status: 'note', message: 'That stroke was too small to change much. Try a bigger size, and paint over all of it.' })
+          }
         },
         (error: unknown) => {
           if (runningRef.current !== current) return
@@ -86,7 +99,7 @@ export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, e
       console.warn('[Remove]', error)
       stop(error instanceof RemovalError ? error.message : 'That could not be removed. Try a smaller area.')
     }
-  }, [imageRef, imageSrc, retouch, drawingMode, historyIndex, onApplyChange, stop])
+  }, [imageRef, geometryRef, imageSrc, retouch, drawingMode, zoom, historyIndex, onApplyChange, stop])
 
   // The result only fits the photo it was made from, and undoing means it is not wanted.
   useEffect(() => {

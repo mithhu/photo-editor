@@ -234,6 +234,8 @@ export interface EditState {
   healSource: { x: number; y: number } | null
   brushColor: string
   brushSize: number
+  /** Size of Heal and Remove; null until one of them is opened for this photo */
+  retouchSize: number | null
   brushOpacity: number
   hsl: Record<string, HSLChannel>
   curves: CurvePoints
@@ -305,6 +307,9 @@ export interface FaceStickerInstance {
   offsetY: number
   scale: number
   rotation: number
+  /** Where it was dragged to, in fractions of the source photo */
+  photoPosition?: { x: number; y: number }
+  /** The same in fractions of the picture as shown, in projects saved by older versions */
   manualX?: number
   manualY?: number
 }

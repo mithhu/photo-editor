@@ -14,7 +14,6 @@
 
 import type { Tone } from '../render/toneMath'
 import { buildCurveLUT } from './curvesUtils'
-import { measureLocalBrightness } from './localBrightness'
 import type {
   CurvePoints,
   ColorGradeZone,
@@ -59,7 +58,9 @@ uniform float u_warmth;
 uniform float u_tint;
 uniform float u_vibrance;
 uniform float u_clarity;
-uniform sampler2D u_localBrightness; // average brightness of the surroundings
+uniform sampler2D u_localBrightness; // average brightness of the surroundings, for the whole photo
+uniform vec2 u_origin;    // where this tile starts in the photo, in pixels from the bottom left
+uniform vec2 u_wholeSize; // size of the photo in pixels
 uniform float u_dehaze;
 
 // Filter preset ops (up to 6)
@@ -561,7 +562,7 @@ void main() {
   // Clarity: more (or less) difference from the surroundings, in the midtones
   if (u_clarity != 0.0) {
     float y = toneOf(c);
-    float diff = dot(c, LUMA) - texture2D(u_localBrightness, v_uv).r;
+    float diff = dot(c, LUMA) - texture2D(u_localBrightness, (v_uv * u_resolution + u_origin) / u_wholeSize).r;
     // Large differences are edges, which would get a glow
     diff /= 1.0 + 8.0 * abs(diff);
     float mid = 4.0 * y * (1.0 - y);
@@ -811,7 +812,8 @@ precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_sharp;
 uniform sampler2D u_blurred;
-uniform vec2 u_resolution;
+uniform vec2 u_origin;    // where this tile starts in the photo, in pixels from the bottom left
+uniform vec2 u_wholeSize; // size of the photo in pixels
 
 // Tilt-shift
 uniform int u_tsMode;
@@ -839,13 +841,16 @@ float hash(vec2 p) {
 void main() {
   vec3 sharp = texture2D(u_sharp, v_uv).rgb;
   vec3 c;
+  // Everything that depends on the position uses the whole photo, so tiles join without a seam
+  vec2 pixel = gl_FragCoord.xy + u_origin;
+  vec2 at = pixel / u_wholeSize;
 
   if (u_tsBlur > 0.0) {
     vec3 blurred = texture2D(u_blurred, v_uv).rgb;
-    float y = 1.0 - v_uv.y; // position counts from the top
+    float y = 1.0 - at.y; // position counts from the top
     float dist;
     if (u_tsMode == 1) { // radial
-      float dx = v_uv.x - 0.5;
+      float dx = at.x - 0.5;
       float dy = y - u_tsPosition;
       dist = sqrt(dx*dx + dy*dy) * 2.0;
     } else { // linear
@@ -863,7 +868,7 @@ void main() {
   if (u_grainAmount > 0.0) {
     float intensity = u_grainAmount / 100.0 * 80.0 / 255.0;
     float blockSize = max(1.0, u_grainSize);
-    vec2 blockCoord = floor(v_uv * u_resolution / blockSize);
+    vec2 blockCoord = floor(pixel / blockSize);
     float noise = (hash(blockCoord) - 0.5) * intensity;
     c += noise;
   }
@@ -871,13 +876,13 @@ void main() {
   // Film grain
   if (u_filmGrainAmount > 0.0) {
     float strength = u_filmGrainAmount * 40.0 / 255.0;
-    float noise = (hash(floor(v_uv * u_resolution / u_filmGrainSize) + 17.0) - 0.5) * strength;
+    float noise = (hash(floor(pixel / u_filmGrainSize) + 17.0) - 0.5) * strength;
     c += noise;
   }
 
   // Vignette
   if (u_vignette > 0.0) {
-    vec2 d = v_uv - 0.5;
+    vec2 d = at - 0.5;
     float dist = length(d) * 1.414;
     float vig = 1.0 - smoothstep(0.3, 1.0, dist) * u_vignette * 0.8;
     c *= vig;
@@ -1021,7 +1026,7 @@ export function initWebGL(): boolean {
     _localBrightnessTexture = setupTexture(_gl)
 
     const colorNames: string[] = [
-      'u_image', 'u_resolution',
+      'u_image', 'u_resolution', 'u_origin', 'u_wholeSize',
       'u_exposureGain', 'u_highlights', 'u_shadows', 'u_localBrightness', 'u_hasHsl',
       'u_brightness', 'u_contrast', 'u_saturation', 'u_warmth', 'u_tint',
       'u_vibrance', 'u_clarity', 'u_dehaze',
@@ -1043,7 +1048,7 @@ export function initWebGL(): boolean {
     _uniforms.blurH = getUniforms(_gl, _programs.blurH, ['u_image', 'u_texelSize', 'u_blurRadius'])
     _uniforms.blurV = getUniforms(_gl, _programs.blurV, ['u_image', 'u_texelSize', 'u_blurRadius'])
     _uniforms.post = getUniforms(_gl, _programs.post, [
-      'u_sharp', 'u_blurred', 'u_resolution',
+      'u_sharp', 'u_blurred', 'u_origin', 'u_wholeSize',
       'u_tsMode', 'u_tsPosition', 'u_tsSize', 'u_tsBlur',
       'u_vignette',
       'u_grainAmount', 'u_grainSize',
@@ -1062,7 +1067,7 @@ export function isWebGLAvailable(): boolean {
   return !!_gl || initWebGL()
 }
 
-export function getMaxTextureSize(): number {
+function getMaxTextureSize(): number {
   if (!isWebGLAvailable()) return 4096
   return Math.min(_gl!.getParameter(_gl!.MAX_TEXTURE_SIZE), _gl!.getParameter(_gl!.MAX_RENDERBUFFER_SIZE)) || 4096
 }
@@ -1157,11 +1162,37 @@ export interface WebGLRenderParams {
 
 // ─── Main render function ────────────────────────────────────────────
 
+/** The blur shaders look at most this many steps to each side */
+const MAX_BLUR = 20
+
+/** The part of a photo in `sourceCanvas`, when the photo is done in tiles */
+export interface PhotoPart {
+  /** Top left corner in the photo, in pixels */
+  x: number
+  y: number
+  whole: { w: number; h: number }
+}
+
+/** How far beyond its own edges a tile must reach for blurs, sharpening and colour shifts, in pixels */
+export function reachOf({ chromaticAberration = 0, sharpen = 0, emboss = 0, tiltShift, effectScale = 1 }: WebGLRenderParams): number {
+  const blur = Math.min(tiltShift?.blur ?? 0, MAX_BLUR)
+  return Math.ceil(chromaticAberration * effectScale)
+    + (sharpen > 0 || emboss > 0 ? Math.ceil(effectScale) + 1 : 0)
+    + (blur > 0 ? 2 * Math.ceil((blur + 1) * effectScale) + Math.min(MAX_BLUR, Math.ceil(effectScale)) : 0)
+    + 1
+}
+
 /**
  * Render sourceCanvas through the full multi-pass WebGL pipeline.
+ * `localBrightness` is only needed for clarity.
  * Returns the WebGL output canvas or null on failure.
  */
-export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRenderParams): HTMLCanvasElement | null {
+export function renderWithWebGL(
+  sourceCanvas: HTMLCanvasElement,
+  params: WebGLRenderParams,
+  localBrightness: ImageData | null,
+  part?: PhotoPart,
+): HTMLCanvasElement | null {
   if (_gl?.isContextLost()) resetWebGL()
   if (!_gl && !initWebGL()) return null
   const gl = _gl!
@@ -1169,6 +1200,9 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
 
   const w: number = sourceCanvas.width
   const h: number = sourceCanvas.height
+  const whole = part?.whole ?? { w, h }
+  const originX: number = part?.x ?? 0
+  const originY: number = part ? whole.h - part.y - h : 0
   if (Math.max(w, h) > getMaxTextureSize()) return null
   if (_canvas!.width !== w || _canvas!.height !== h) {
     _canvas!.width = w
@@ -1217,6 +1251,8 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
   renderPass('color', (u) => {
     gl.uniform1i(u['u_image'], 0)
     gl.uniform2f(u['u_resolution'], w, h)
+    gl.uniform2f(u['u_origin'], originX, originY)
+    gl.uniform2f(u['u_wholeSize'], whole.w, whole.h)
     gl.uniform1f(u['u_exposureGain'], tone?.gain ?? 1)
     gl.uniform1f(u['u_highlights'], tone?.highlights ?? 0)
     gl.uniform1f(u['u_shadows'], tone?.shadows ?? 0)
@@ -1259,9 +1295,9 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1i(u['u_curvesLUT'], 1)
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, _localBrightnessTexture)
-    if (clarity !== 0) {
+    if (clarity !== 0 && localBrightness) {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, measureLocalBrightness(sourceCanvas))
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, localBrightness)
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     }
     gl.uniform1i(u['u_localBrightness'], 2)
@@ -1345,11 +1381,11 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
         }, 2)
       }
     }
-    const blurRadius: number = Math.min(tsBlur, 20)
+    const blurRadius: number = Math.min(tsBlur, MAX_BLUR)
     blur(blurRadius, effectScale)
     blur(blurRadius, effectScale)
     // Wide steps skip pixels; a small dense blur removes the pattern they leave.
-    if (effectScale > 1) blur(Math.min(20, Math.ceil(effectScale)), 1)
+    if (effectScale > 1) blur(Math.min(MAX_BLUR, Math.ceil(effectScale)), 1)
     blurredTex = readTex
     readTex = sharpTex
   }
@@ -1365,7 +1401,8 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1i(u['u_blurred'], 1)
     gl.activeTexture(gl.TEXTURE0)
 
-    gl.uniform2f(u['u_resolution'], w, h)
+    gl.uniform2f(u['u_origin'], originX, originY)
+    gl.uniform2f(u['u_wholeSize'], whole.w, whole.h)
     gl.uniform1i(u['u_tsMode'], ts.mode === 'radial' ? 1 : 0)
     gl.uniform1f(u['u_tsPosition'], (ts.position ?? 50) / 100)
     gl.uniform1f(u['u_tsSize'], Math.max(0.01, (ts.size ?? 30) / 100))
@@ -1387,7 +1424,8 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.bindTexture(gl.TEXTURE_2D, readTex)
     gl.uniform1i(u['u_blurred'], 1)
     gl.activeTexture(gl.TEXTURE0)
-    gl.uniform2f(u['u_resolution'], w, h)
+    gl.uniform2f(u['u_origin'], originX, originY)
+    gl.uniform2f(u['u_wholeSize'], whole.w, whole.h)
     gl.uniform1i(u['u_tsMode'], 0)
     gl.uniform1f(u['u_tsPosition'], 0.5)
     gl.uniform1f(u['u_tsSize'], 0.5)

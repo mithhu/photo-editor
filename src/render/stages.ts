@@ -8,8 +8,10 @@ import type { BrushStroke, EditState, FaceKeypoint, FaceStickerInstance, Frame, 
 import { boxBlur } from '../utils/blur'
 import { applyLightLeak } from '../utils/lightLeaks'
 import { drawEffectOverlay, type EffectOverlayType } from '../utils/effectOverlays'
-import { computeStickerPosition } from '../utils/faceStickerPlacement'
+import { computeStickerPosition, isDragged } from '../utils/faceStickerPlacement'
 import { keepHue } from './keepHue'
+import { releaseCanvas } from './retouch'
+import { splitAtLastEraser } from './strokes'
 import { layoutText } from './textLayout'
 import { transformPoint, type Layout, type Matrix, type Size } from './layout'
 
@@ -316,24 +318,42 @@ function traceStroke(ctx: CanvasRenderingContext2D, stroke: BrushStroke, w: numb
   ctx.stroke()
 }
 
-function drawBlurStroke(ctx: CanvasRenderingContext2D, stroke: BrushStroke, w: number, h: number, pixelRatio: number): void {
-  const { width: pw, height: ph } = ctx.canvas
-  const radius = Math.max(2, Math.round((stroke.size ?? 5) * 0.5))
-  const blurPx = Math.max(1, Math.round(Math.max(1, Math.round(radius * 0.4)) * pixelRatio))
-  const pad = radius * pixelRatio + blurPx + 1
-  const xs = stroke.points.map((p) => p.x * pw), ys = stroke.points.map((p) => p.y * ph)
+const blurRadiusOf = (stroke: BrushStroke): number => Math.max(2, Math.round((stroke.size ?? 5) * 0.5))
+
+/** Whole canvas pixels within `pad` pixels of the points, or null when that is outside the canvas */
+function boxAround(points: BrushStroke['points'], pad: number, { width: pw, height: ph }: HTMLCanvasElement): { x: number; y: number; w: number; h: number } | null {
+  const xs = points.map((p) => p.x * pw), ys = points.map((p) => p.y * ph)
   const min = (v: number[]): number => v.reduce((a, b) => Math.min(a, b), Infinity)
   const max = (v: number[]): number => v.reduce((a, b) => Math.max(a, b), -Infinity)
-  const x0 = Math.max(0, Math.floor(min(xs) - pad)), y0 = Math.max(0, Math.floor(min(ys) - pad))
-  const x1 = Math.min(pw, Math.ceil(max(xs) + pad)), y1 = Math.min(ph, Math.ceil(max(ys) + pad))
-  if (x1 <= x0 || y1 <= y0) return
+  const x = Math.max(0, Math.floor(min(xs) - pad)), y = Math.max(0, Math.floor(min(ys) - pad))
+  const w = Math.min(pw, Math.ceil(max(xs) + pad)) - x, h = Math.min(ph, Math.ceil(max(ys) + pad)) - y
+  return w > 0 && h > 0 ? { x, y, w, h } : null
+}
 
-  const region = ctx.getImageData(x0, y0, x1 - x0, y1 - y0)
-  boxBlur(region.data, region.width, region.height, blurPx)
+/** Strokes are drawn straight onto the photo, or onto a layer over it while there is something to erase */
+interface StrokeTarget {
+  ctx: CanvasRenderingContext2D
+  /** Position of the layer on the photo, in canvas pixels */
+  x: number
+  y: number
+  photo: HTMLCanvasElement
+}
+
+function drawBlurStroke({ ctx, x: left, y: top, photo }: StrokeTarget, stroke: BrushStroke, w: number, h: number, pixelRatio: number): void {
+  const radius = blurRadiusOf(stroke)
+  const blurPx = Math.max(1, Math.round(Math.max(1, Math.round(radius * 0.4)) * pixelRatio))
+  const box = boxAround(stroke.points, radius * pixelRatio + blurPx + 1, photo)
+  if (!box) return
+  const { x: x0, y: y0 } = box
+
   const patch = document.createElement('canvas')
-  patch.width = region.width
-  patch.height = region.height
+  patch.width = box.w
+  patch.height = box.h
   const pctx = patch.getContext('2d')!
+  pctx.drawImage(photo, -x0, -y0)
+  if (ctx.canvas !== photo) pctx.drawImage(ctx.canvas, left - x0, top - y0)
+  const region = pctx.getImageData(0, 0, box.w, box.h)
+  boxBlur(region.data, region.width, region.height, blurPx)
   pctx.putImageData(region, 0, 0)
   // Keep only what the brush touched.
   pctx.globalCompositeOperation = 'destination-in'
@@ -343,15 +363,15 @@ function drawBlurStroke(ctx: CanvasRenderingContext2D, stroke: BrushStroke, w: n
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalAlpha = stroke.opacity ?? 1
-  ctx.drawImage(patch, x0, y0)
+  ctx.drawImage(patch, x0 - left, y0 - top)
   ctx.restore()
 }
 
-export function drawBrushStrokes(ctx: CanvasRenderingContext2D, strokes: BrushStroke[], w: number, h: number, pixelRatio: number): void {
+function drawStrokesOn(target: StrokeTarget, strokes: BrushStroke[], w: number, h: number, pixelRatio: number): void {
+  const { ctx } = target
   strokes.forEach((stroke) => {
-    if (!stroke.points?.length) return
     if (stroke.tool === 'blur') {
-      drawBlurStroke(ctx, stroke, w, h, pixelRatio)
+      drawBlurStroke(target, stroke, w, h, pixelRatio)
       return
     }
     ctx.save()
@@ -361,6 +381,39 @@ export function drawBrushStrokes(ctx: CanvasRenderingContext2D, strokes: BrushSt
     traceStroke(ctx, stroke, w, h, stroke.size ?? 5)
     ctx.restore()
   })
+}
+
+export function drawBrushStrokes(ctx: CanvasRenderingContext2D, all: BrushStroke[], w: number, h: number, pixelRatio: number): void {
+  const { erased, rest } = splitAtLastEraser(all.filter((stroke) => stroke.points?.length > 0))
+  const photo = ctx.canvas
+  const drawn = erased.filter((stroke) => stroke.tool !== 'eraser')
+  const reach = Math.max(0, ...drawn.map((stroke) => (stroke.tool === 'blur' ? blurRadiusOf(stroke) * 2 : stroke.size ?? 5)))
+  const box = drawn.length > 0 ? boxAround(drawn.flatMap((stroke) => stroke.points), reach * pixelRatio + 1, photo) : null
+  if (box) {
+    // The eraser takes away what was drawn, never the photo: these strokes get a layer of their own
+    const layer = document.createElement('canvas')
+    layer.width = box.w
+    layer.height = box.h
+    const lctx = layer.getContext('2d')!
+    lctx.setTransform(photo.width / w, 0, 0, photo.height / h, -box.x, -box.y)
+    drawStrokesOn({ ctx: lctx, x: box.x, y: box.y, photo }, erased, w, h, pixelRatio)
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.drawImage(layer, box.x, box.y)
+    ctx.restore()
+    releaseCanvas(layer)
+  }
+  drawStrokesOn({ ctx, x: 0, y: 0, photo }, rest, w, h, pixelRatio)
+}
+
+/** An arrow `size` long, pointing along the unit vector (dx, dy) */
+function traceArrow(ctx: CanvasRenderingContext2D, size: number, dx: number, dy: number): void {
+  const tip = size / 2, neck = size * 0.08, head = size * 0.34, shaft = size * 0.12
+  const outline: [along: number, across: number][] = [
+    [-tip, -shaft], [neck, -shaft], [neck, -head], [tip, 0], [neck, head], [neck, shaft], [-tip, shaft],
+  ]
+  outline.forEach(([along, across]) => ctx.lineTo(along * dx - across * dy, along * dy + across * dx))
+  ctx.closePath()
 }
 
 function drawShapes(ctx: CanvasRenderingContext2D, w: number, h: number, { shapeOverlays, layerVisibility }: EditState): void {
@@ -419,22 +472,12 @@ function drawShapes(ctx: CanvasRenderingContext2D, w: number, h: number, { shape
           ctx.bezierCurveTo(-s * 3, s, -s * 2, -s * 2, 0, -s)
           break
         }
-        case 'arrow-right': {
-          const w = size / 2
-          ctx.moveTo(-w, -w)
-          ctx.lineTo(w, 0)
-          ctx.lineTo(-w, w)
-          ctx.closePath()
+        case 'arrow-right':
+          traceArrow(ctx, size, 1, 0)
           break
-        }
-        case 'arrow-up': {
-          const w = size / 2
-          ctx.moveTo(0, -w)
-          ctx.lineTo(w, w)
-          ctx.lineTo(-w, w)
-          ctx.closePath()
+        case 'arrow-up':
+          traceArrow(ctx, size, 0, -1)
           break
-        }
         default:
           ctx.arc(0, 0, size / 2, 0, Math.PI * 2)
         }
@@ -446,7 +489,7 @@ function drawShapes(ctx: CanvasRenderingContext2D, w: number, h: number, { shape
   }
 }
 
-export interface StickerLayout { x: number; y: number; size: number; rotation: number }
+export interface StickerLayout { x: number; y: number; size: number; rotation: number; mirrored: boolean }
 
 /** Where a face sticker lands, in layout pixels. Follows crop, rotation and flips. */
 export function layoutSticker(
@@ -456,23 +499,29 @@ export function layoutSticker(
   layout: Layout,
   toLayout: Matrix,
 ): StickerLayout {
+  // How the photo is turned; when it is flipped, the sticker is flipped first and then turned
+  const [a, b, c, d] = toLayout
+  const mirrored = a * d - b * c < 0
+  const turned = (Math.atan2(mirrored ? -b : b, mirrored ? -a : a) * 180) / Math.PI
+  const rotation = turned + (mirrored ? -sticker.rotation : sticker.rotation)
   const pos = computeStickerPosition(sticker, keypoints || [], source.w, source.h)
   if (!pos) {
-    return { x: layout.width / 2, y: layout.height / 2, size: Math.max(16, sticker.scale * 50), rotation: sticker.rotation }
+    return { x: layout.width / 2, y: layout.height / 2, size: Math.max(16, sticker.scale * 50), rotation, mirrored }
   }
-  const dragged = sticker.manualX !== undefined && sticker.manualY !== undefined
-  const at = dragged
+  // Older projects kept the dragged position relative to the picture as shown
+  const at = isDragged(sticker) && !sticker.photoPosition
     ? { x: pos.x * layout.width, y: pos.y * layout.height }
     : transformPoint(toLayout, { x: pos.x * source.w, y: pos.y * source.h })
-  return { ...at, size: Math.max(16, pos.size * layout.scale), rotation: pos.rotation }
+  return { ...at, size: Math.max(16, pos.size * layout.scale), rotation, mirrored }
 }
 
 function drawFaceStickers({ ctx, layout, toLayout, source, edits, faceKeypoints }: StageContext): void {
   edits.faceStickers?.forEach((sticker) => {
-    const { x, y, size, rotation } = layoutSticker(sticker, faceKeypoints, source, layout, toLayout)
+    const { x, y, size, rotation, mirrored } = layoutSticker(sticker, faceKeypoints, source, layout, toLayout)
     ctx.save()
     ctx.translate(x, y)
     ctx.rotate((rotation * Math.PI) / 180)
+    if (mirrored) ctx.scale(-1, 1)
     ctx.font = `${size}px ${EMOJI_FONT}`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'

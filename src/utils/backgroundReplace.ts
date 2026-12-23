@@ -63,6 +63,14 @@ export const SCENE_PRESETS: SceneConfig[] = [
   { id: 'autumn', name: 'Autumn', colors: ['#dc2626', '#ea580c', '#eab308'], angle: 135 },
 ]
 
+/** Ends of the line a CSS linear-gradient runs along: 0 degrees points up, and the corners get the end colours. */
+export function gradientLine(w: number, h: number, angleDeg: number): { x0: number; y0: number; x1: number; y1: number } {
+  const rad = (angleDeg * Math.PI) / 180
+  const sin = Math.sin(rad), cos = Math.cos(rad)
+  const half = (Math.abs(w * sin) + Math.abs(h * cos)) / 2
+  return { x0: w / 2 - sin * half, y0: h / 2 + cos * half, x1: w / 2 + sin * half, y1: h / 2 - cos * half }
+}
+
 function drawGradient(
   ctx: CanvasRenderingContext2D,
   w: number,
@@ -70,16 +78,7 @@ function drawGradient(
   colors: string[],
   angleDeg: number
 ): void {
-  const rad = (angleDeg * Math.PI) / 180
-  const cos = Math.cos(rad)
-  const sin = Math.sin(rad)
-  const half = Math.max(w, h) / 2
-
-  const x0 = w / 2 - cos * half
-  const y0 = h / 2 - sin * half
-  const x1 = w / 2 + cos * half
-  const y1 = h / 2 + sin * half
-
+  const { x0, y0, x1, y1 } = gradientLine(w, h, angleDeg)
   const grad = ctx.createLinearGradient(x0, y0, x1, y1)
   colors.forEach((c, i) => {
     grad.addColorStop(i / Math.max(1, colors.length - 1), c)
@@ -138,6 +137,21 @@ export function replaceBackgroundScene(
   return out.toDataURL('image/png')
 }
 
+/** The picture with its outermost pixels repeated `pad` pixels outwards, so a blur has something to mix in at the edges */
+function withRepeatedEdges(img: HTMLImageElement, w: number, h: number, pad: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = w + 2 * pad
+  canvas.height = h + 2 * pad
+  const ctx = canvas.getContext('2d')!
+  ctx.drawImage(img, pad, pad, w, h)
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(canvas, pad, pad, 1, h, 0, pad, pad, h)
+  ctx.drawImage(canvas, pad + w - 1, pad, 1, h, pad + w, pad, pad, h)
+  ctx.drawImage(canvas, 0, pad, w + 2 * pad, 1, 0, 0, w + 2 * pad, pad)
+  ctx.drawImage(canvas, 0, pad + h - 1, w + 2 * pad, 1, 0, pad + h, w + 2 * pad, pad)
+  return canvas
+}
+
 export function replaceBackgroundBlur(
   fgCanvas: HTMLCanvasElement,
   originalSrc: string,
@@ -152,10 +166,8 @@ export function replaceBackgroundBlur(
       out.height = height
       const ctx = out.getContext('2d')!
 
-      ctx.drawImage(img, 0, 0, width, height)
-      const blurred = blurCanvas(out, blurAmount)
-      ctx.clearRect(0, 0, width, height)
-      ctx.drawImage(blurred, 0, 0)
+      const pad = Math.ceil(blurAmount * 3) + 2
+      ctx.drawImage(blurCanvas(withRepeatedEdges(img, width, height, pad), blurAmount), -pad, -pad)
       ctx.drawImage(fgCanvas, 0, 0)
       resolve(out.toDataURL('image/png'))
     }
