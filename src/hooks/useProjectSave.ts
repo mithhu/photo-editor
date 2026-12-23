@@ -13,6 +13,8 @@ export type SaveState =
 
 export interface UseProjectSaveReturn {
   saveState: SaveState
+  /** False until we know whether there is a savedProject to offer, for half a second at most */
+  saveChecked: boolean
   /** Work left over from an earlier visit; null until the browser has looked it up */
   savedProject: Project | null
   dismissSavedProject: () => void
@@ -35,6 +37,7 @@ export function useProjectSave(
 ): UseProjectSaveReturn {
   const [saveState, setSaveState] = useState<SaveState>({ status: 'idle' })
   const [savedProject, setSavedProject] = useState<Project | null>(null)
+  const [saveChecked, setSaveChecked] = useState<boolean>(false)
   const latestRef = useRef<Project | null>(null)
   const unsavedRef = useRef<boolean>(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -75,8 +78,12 @@ export function useProjectSave(
       (project) => { if (!cancelled && !latestRef.current) setSavedProject(project) },
       // Nothing can be restored; the first save will show the "Not saved" notice
       () => undefined
-    )
-    return () => { cancelled = true }
+    ).finally(() => { if (!cancelled) setSaveChecked(true) })
+    const timer = setTimeout(() => setSaveChecked(true), 500)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [store])
 
   useEffect(() => {
@@ -104,5 +111,5 @@ export function useProjectSave(
     }
   }, [saveNow])
 
-  return { saveState, savedProject, dismissSavedProject, clear }
+  return { saveState, saveChecked, savedProject, dismissSavedProject, clear }
 }

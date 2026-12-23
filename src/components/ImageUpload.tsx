@@ -77,7 +77,7 @@ export function ImageUpload({ onImageLoad, loading, onLoadingChange }: ImageUplo
   return (
     <div className="space-y-3">
       <div
-        className="relative border-2 border-dashed border-zinc-600 rounded-xl p-12 text-center cursor-pointer transition-colors hover:border-indigo-500/50 hover:bg-zinc-800/30"
+        className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-300 has-[:focus-visible]:outline-offset-2 relative border-2 border-dashed border-zinc-600 rounded-xl p-12 text-center cursor-pointer transition-colors hover:border-indigo-500/50 hover:bg-zinc-800/30"
         style={{ borderColor: isDragging ? 'rgba(245,158,11,0.5)' : undefined, backgroundColor: isDragging ? 'rgba(39,39,42,0.5)' : undefined }}
         onDrop={onDrop}
         onDragOver={onDragOver}
@@ -88,7 +88,9 @@ export function ImageUpload({ onImageLoad, loading, onLoadingChange }: ImageUplo
           ref={inputRef}
           type="file"
           accept="image/*"
-          className="hidden"
+          className="sr-only"
+          aria-label="Choose a photo to edit"
+          disabled={loading}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
             handleFile(e.target.files?.[0])
             e.target.value = ''
@@ -96,7 +98,7 @@ export function ImageUpload({ onImageLoad, loading, onLoadingChange }: ImageUplo
         />
         {loading ? (
           <>
-            <div className="text-zinc-400 text-4xl mb-3 animate-pulse">⏳</div>
+            <div className="text-zinc-400 text-4xl mb-3 animate-pulse" aria-hidden>⏳</div>
             <p className="text-zinc-300 text-lg">Loading image...</p>
             <div className="mt-4 h-1.5 bg-zinc-700 rounded-full overflow-hidden max-w-xs mx-auto">
               <div className="h-full bg-indigo-500 rounded-full animate-pulse w-2/3" />
@@ -104,7 +106,7 @@ export function ImageUpload({ onImageLoad, loading, onLoadingChange }: ImageUplo
           </>
         ) : (
           <>
-            <div className="text-zinc-400 text-4xl mb-3">📷</div>
+            <div className="text-zinc-400 text-4xl mb-3" aria-hidden>📷</div>
             <p className="text-zinc-300 text-lg">Drop an image here or click to upload</p>
             <p className="text-zinc-500 text-sm mt-1">PNG, JPG, WebP — max {formatSize(MAX_FILE_SIZE)}, {MAX_DIMENSION}px</p>
           </>
@@ -112,13 +114,13 @@ export function ImageUpload({ onImageLoad, loading, onLoadingChange }: ImageUplo
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3">
-          <span className="text-red-400 text-sm shrink-0 mt-0.5">⚠</span>
+        <div role="alert" className="flex items-start gap-2 bg-red-500/10 border border-red-500/30 rounded-lg px-4 py-3">
+          <span className="text-red-400 text-sm shrink-0 mt-0.5" aria-hidden>⚠</span>
           <div className="flex-1">
             <p className="text-red-300 text-sm">{error}</p>
             <button
               onClick={() => setError(null)}
-              className="text-red-400/70 hover:text-red-300 text-xs mt-1 transition-colors"
+              className="text-red-400 hover:text-red-300 text-xs mt-1 transition-colors"
             >
               Dismiss
             </button>
