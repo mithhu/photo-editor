@@ -152,6 +152,8 @@ export interface BrushStroke {
 }
 
 export type SelectionOp = 'erase' | 'desaturate' | 'brighten' | 'darken'
+/** What the wand panel can do with a selection; 'remove' fills it from its surroundings */
+export type SelectionCommand = SelectionOp | 'remove'
 
 /** Clone/heal stroke. All values are fractions of the source photo's size. */
 export interface HealOp {
@@ -174,7 +176,26 @@ export interface SelectionEdit {
   height: number
 }
 
-export type RetouchOp = HealOp | SelectionEdit
+/**
+ * A removed object: the pixels that replace it, worked out once and then only
+ * drawn. Position and size are fractions of the source photo.
+ */
+export interface RemoveOp {
+  type: 'remove'
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Size of the patch in pixels */
+  width: number
+  height: number
+  /** Uint32 pairs, row by row: pixels to skip, then pixels to replace */
+  runs: ArrayBuffer
+  /** RGBA of the replaced pixels only, in order */
+  pixels: ArrayBuffer
+}
+
+export type RetouchOp = HealOp | SelectionEdit | RemoveOp
 
 export interface EditState {
   /** Healing and selection edits, replayed onto the original photo in order */
@@ -205,7 +226,7 @@ export interface EditState {
   customCrop: { x: number; y: number; w: number; h: number } | null
   perspective: Perspective
   brushStrokes: BrushStroke[]
-  drawingMode: 'brush' | 'eraser' | 'heal' | 'wand' | 'blur' | 'picker' | null
+  drawingMode: 'brush' | 'eraser' | 'heal' | 'remove' | 'wand' | 'blur' | 'picker' | null
   selectionMask: ArrayBuffer | null
   /** Pixel dimensions of selectionMask */
   selectionSize: { w: number; h: number } | null
