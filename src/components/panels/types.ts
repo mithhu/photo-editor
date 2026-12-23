@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { ApplyOptions } from '../../hooks/useEditHistory'
-import type { EditState, FaceKeypoint, SelectionCommand } from '../../types'
+import type { EditState, FaceKeypoint, RetouchOp, SelectionCommand } from '../../types'
 
 export type EditUpdater = ((prev: EditState) => EditState) | Partial<EditState>
 export type ApplyChange = (updater: EditUpdater, options?: ApplyOptions) => void
@@ -32,7 +32,8 @@ export interface EditorPanelsProps extends Omit<PanelProps, 'editState' | 'compa
   faceKeypoints: FaceKeypoint[] | null
   onAddText: () => void
   imageSrc: string | null
-  onImageReplace: (src: string) => void
+  /** `baked`: the retouching the new photo already contains. False when it was not used. */
+  onImageReplace: (src: string, baked: readonly RetouchOp[]) => boolean
   canvasRef: RefObject<HTMLCanvasElement | null>
   /** The open photo in its current crop, without any other edit */
   getUnedited: () => Promise<HTMLCanvasElement>

@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react'
 import type { RenderResult } from '../render/renderImage'
 import { canvasToBlob, supportsNativeShare } from '../utils/shareUtils'
 import { waitForPaint } from '../utils/usePrepared'
+import { getPhotoWork } from '../state/photoWork'
 
 interface EditorHeaderProps {
   onUndo: () => void
@@ -75,7 +76,8 @@ export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, on
   }, [showMenu, closeMenu])
 
   const handleNativeShare = useCallback(async (): Promise<void> => {
-    if (!supportsNativeShare()) {
+    // The share dialog can wait for work on the photo to finish
+    if (!supportsNativeShare() || getPhotoWork()) {
       onShare?.()
       return
     }

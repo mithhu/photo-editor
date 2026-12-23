@@ -34,7 +34,7 @@ export function getFeaturePanelProps({
   const updates = { onUpdate: applyChange, onSliderUpdate: applyNestedSliderChange }
 
   return {
-    aiTools: { imageSrc, onImageReplace, getUnedited, onApplyChange },
+    aiTools: { imageSrc, retouch: editState.retouch, onImageReplace, getUnedited, onApplyChange },
     photoScore: { canvasRef },
     beauty: {
       beauty: editState.beauty,

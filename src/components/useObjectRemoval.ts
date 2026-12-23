@@ -4,7 +4,9 @@ import type { Point } from '../render/layout'
 import type { Geometry } from '../render/renderImage'
 import { RemovalError, startRemoval, tracePainted, type RemovalJob, type RemovalTarget } from '../render/removeObject'
 import { getRetouchedSource, selectionToEdit } from '../render/retouch'
+import { setRemoving } from '../state/photoWork'
 import { addRemoval, isRemovalStale, type RemovalContext } from '../state/removal'
+import { aiJobs } from '../state/aiJobs'
 import type { EditState } from '../types'
 
 export type RemovalProgress = { status: 'running'; fraction: number } | { status: 'failed'; message: string }
@@ -15,6 +17,8 @@ interface ObjectRemovalOptions {
   redrawRef: React.RefObject<(() => void) | null>
   imageSrc: string
   editState: EditState
+  /** The zoom right now: `editState` is only renewed when the photo has to be redrawn */
+  zoom: number
   historyIndex: number
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null
 }
@@ -37,12 +41,12 @@ function brushCursor(size: number): string {
 }
 
 /** The Remove tool: painting over something, the job that fills it, and its result. */
-export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, historyIndex, onApplyChange }: ObjectRemovalOptions) {
+export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, zoom, historyIndex, onApplyChange }: ObjectRemovalOptions) {
   const [job, setJob] = useState<RemovalProgress | null>(null)
   const paintingRef = useRef<boolean>(false)
   const paintedRef = useRef<Painted | null>(null)
   const runningRef = useRef<{ job: RemovalJob; context: RemovalContext } | null>(null)
-  const { retouch, drawingMode, brushSize, zoom, selectionMask, selectionSize } = editState
+  const { retouch, drawingMode, brushSize, selectionMask, selectionSize } = editState
 
   const stop = useCallback((message?: string) => {
     runningRef.current?.job.cancel()
@@ -56,6 +60,11 @@ export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, e
   const run = useCallback((target: RemovalTarget) => {
     const img = imageRef.current
     if (!img?.naturalWidth) return
+    // Its result would be pixels of the photo that is about to be replaced
+    if (aiJobs.isReplacingPhoto()) {
+      stop('An AI tool is still working on this photo. Try again when it has finished.')
+      return
+    }
     try {
       const started = startRemoval(getRetouchedSource(img, retouch), target, (fraction) => setJob({ status: 'running', fraction }))
       const current = { job: started, context: { imageSrc, retouch, drawingMode, historyIndex } }
@@ -138,6 +147,10 @@ export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, e
   const isPainting = useCallback((): boolean => paintingRef.current, [])
   const cancel = useCallback(() => stop(), [stop])
   const running = job?.status === 'running'
+  useEffect(() => {
+    setRemoving(running)
+    return () => setRemoving(false)
+  }, [running])
   const cursor = running ? 'progress' : brushCursor(brushSize * zoom)
 
   return useMemo(

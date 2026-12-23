@@ -1,53 +1,105 @@
-const CACHE_NAME = 'photosai-v14'
-/** Large files with a version in their path. Kept when the app updates. */
+/**
+ * Keeps the app working offline. The two lists below are filled in by the build
+ * (scripts/offline-files.js), so every deploy that changes a file changes this one.
+ *
+ * A new version takes over at once, but never reloads or breaks an open tab: tabs
+ * are told about it, and each version's files stay until its last tab is closed.
+ */
+const APP = { version: '', script: '', files: [], onUse: [], models: [] }
+
+const CACHE_PREFIX = 'photosai-app-'
+const APP_CACHE = CACHE_PREFIX + APP.version
+/** AI models and engines, stored when a tool first needs them. Their addresses contain a version. */
 const MODEL_CACHE = 'photosai-models'
-const MODEL_PATH = '/mediapipe/'
-const STATIC_ASSETS = ['/', '/index.html', '/favicon.svg']
+/** Caches of the service worker before this one. Its tabs reload themselves when a new one takes over. */
+const OLD_CACHE = /^photosai-v\d+$/
+
+/** Servers can say that the answer varies with headers. For these files it doesn't. */
+const match = (request, cacheName) => caches.match(request, { cacheName, ignoreVary: true })
+
+const isFolderOf = (folder) => (url) => url.startsWith(new URL(folder, self.location.origin).href)
+const isModel = (url) => APP.models.some((folder) => isFolderOf(folder)(url))
+
+async function fetchPage() {
+  const response = await fetch('/', { cache: 'no-cache' })
+  if (!response.ok) throw new Error(`The page could not be loaded (${response.status})`)
+  // During a deploy this could be the page of another version
+  if (!(await response.clone().text()).includes(APP.script)) throw new Error('The page belongs to another version')
+  return response
+}
+
+async function install() {
+  const cache = await caches.open(APP_CACHE)
+  await cache.put('/', await fetchPage())
+  // File names contain a hash of their contents, so copies from earlier versions are as good
+  const missing = []
+  for (const file of APP.files) {
+    const known = await match(file)
+    if (known) await cache.put(file, known)
+    else missing.push(file)
+  }
+  await cache.addAll(missing)
+  for (const file of APP.onUse) {
+    const known = await match(file)
+    if (known) await cache.put(file, known)
+  }
+}
+
+const hasOldTabs = async () => (await caches.keys()).some((name) => OLD_CACHE.test(name))
+
+/** Delete the files of versions that no tab uses any more */
+async function cleanUp() {
+  // A version that is being installed is not in use yet
+  if (self.registration.installing || self.registration.waiting) return
+  const { held } = await self.navigator.locks.query()
+  const inUse = held.map(({ name }) => name).filter((name) => name.startsWith('photosai-version:'))
+    .map((name) => name.slice('photosai-version:'.length))
+  for (const name of await caches.keys()) {
+    if (OLD_CACHE.test(name)) await caches.delete(name)
+    if (name === APP_CACHE || !name.startsWith(CACHE_PREFIX)) continue
+    const cache = await caches.open(name)
+    const used = await Promise.all(inUse.map((script) => cache.match(script, { ignoreVary: true })))
+    if (!used.some(Boolean)) await caches.delete(name)
+  }
+  const models = await caches.open(MODEL_CACHE)
+  for (const request of await models.keys()) if (!isModel(request.url)) await models.delete(request)
+}
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
-  )
-  // Don't skipWaiting here: taking over reloads open tabs, which would interrupt
-  // someone mid-edit. The app shows an "Update Now" button instead.
+  event.waitUntil(install().then(async () => {
+    if (!await hasOldTabs()) await self.skipWaiting()
+  }))
 })
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== MODEL_CACHE).map((k) => caches.delete(k)))
-    )
-  )
-  self.clients.claim()
+  event.waitUntil((async () => {
+    await cleanUp()
+    await self.clients.claim()
+    const tabs = await self.clients.matchAll({ type: 'window' })
+    tabs.forEach((tab) => tab.postMessage({ type: 'new-version', version: APP.script }))
+  })())
 })
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'SKIP_WAITING') {
-    self.skipWaiting()
+  // Sent by "Update Now" in tabs from before this version
+  if (event.data === 'SKIP_WAITING') self.skipWaiting()
+  if (event.data === 'ACTIVATE_IF_ALONE') {
+    event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then((tabs) => (tabs.length === 1 ? self.skipWaiting() : undefined)))
   }
 })
 
-function isModelRequest(url) {
-  return (
-    url.includes('reiinakano.github.io') ||
-    url.includes('tfjs-models') ||
-    url.includes('model.json') ||
-    url.endsWith('.bin')
-  )
-}
-
-async function fromModelCache(request) {
-  const cache = await caches.open(MODEL_CACHE)
-  const cached = await cache.match(request)
+/** From any cache, or the network. New answers go to `name`. */
+async function cacheFirst(event, name) {
+  const { request } = event
+  const cached = await match(request)
   if (cached) return cached
   const response = await fetch(request)
-  // Some hosts answer a missing file with the app's own page.
+  // Some hosts answer a missing file with the app's own page
   if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
-    const folder = request.url.slice(0, request.url.lastIndexOf('/'))
-    const outdated = (await cache.keys()).filter((k) => !k.url.startsWith(folder))
-    await Promise.all(outdated.map((k) => cache.delete(k)))
-    // A full disk must not stop the model from loading.
-    cache.put(request, response.clone()).catch(() => undefined)
+    const copy = response.clone()
+    // A full disk must not stop the file from loading
+    event.waitUntil(caches.open(name).then((cache) => cache.put(request, copy)).catch(() => undefined))
   }
   return response
 }
@@ -55,60 +107,19 @@ async function fromModelCache(request) {
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
-
   const url = new URL(request.url)
-  if (url.origin === self.location.origin && url.pathname.startsWith(MODEL_PATH)) {
-    event.respondWith(fromModelCache(request))
+
+  if (isModel(request.url)) {
+    event.respondWith(cacheFirst(event, MODEL_CACHE))
     return
   }
+  if (url.origin !== self.location.origin) return
 
-  if (isModelRequest(request.url)) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached
-        return fetch(request).then((response) => {
-          if (response.ok) {
-            const clone = response.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone))
-          }
-          return response
-        })
-      })
-    )
-    return
-  }
-
-  if (request.url.includes('/api/') || request.url.includes('.wasm')) return
-
-  // Navigation requests (HTML pages): always go network-first so deploys aren't stale
+  // Pages come from the network first, so a reload always gets the latest version
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const clone = response.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone))
-          }
-          return response
-        })
-        .catch(() => caches.match(request))
-    )
+    event.respondWith(fetch(request).catch(async () => (await match('/', APP_CACHE)) ?? Response.error()))
+    event.waitUntil(cleanUp())
     return
   }
-
-  // Other assets: stale-while-revalidate
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const fetchPromise = fetch(request)
-        .then((response) => {
-          if (response.ok && response.type === 'basic') {
-            const clone = response.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone))
-          }
-          return response
-        })
-        .catch(() => cached)
-      return cached || fetchPromise
-    })
-  )
+  if (url.pathname.startsWith('/assets/') || APP.files.includes(url.pathname)) event.respondWith(cacheFirst(event, APP_CACHE))
 })

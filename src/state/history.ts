@@ -1,4 +1,5 @@
-import type { EditState } from '../types'
+import type { EditState, RetouchOp } from '../types'
+import { retouchSince } from './bakedRetouch'
 
 const HISTORY_LIMIT = 30
 
@@ -110,10 +111,16 @@ export function applyEdit(history: EditHistory, updater: EditStateUpdater, optio
   return push(history, next, group)
 }
 
-export function replacePhoto(history: EditHistory, imageSrc: string): EditHistory {
+/**
+ * Swap in a new version of the photo that already contains the retouching in `baked`.
+ * Null when some of that was undone meanwhile: the new photo would bring it back for good.
+ */
+export function replacePhoto(history: EditHistory, imageSrc: string, baked: readonly RetouchOp[] = []): EditHistory | null {
   const { present } = history
   if (present.imageSrc === null || present.imageSrc === imageSrc) return history
-  return push(history, withValidSelection({ ...present, imageSrc }, present), null)
+  const retouch = retouchSince(present.editState.retouch ?? [], baked)
+  if (!retouch) return null
+  return push(history, withValidSelection({ imageSrc, editState: { ...present.editState, retouch } }, present), null)
 }
 
 /** Back to the photo as opened, with no edits, as one undo step */

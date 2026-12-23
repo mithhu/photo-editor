@@ -1,4 +1,5 @@
 import type * as TF from '@tensorflow/tfjs'
+import { downloadError } from './downloadError'
 import { canvasToDataUrl, drawPhoto, loadPhoto } from './photoCanvas'
 
 const STYLE_SIZE = 256
@@ -22,7 +23,7 @@ const STYLE_NET_IDB: string = 'indexeddb://style-transfer-style-net'
 const TRANSFORM_NET_IDB: string = 'indexeddb://style-transfer-transform-net'
 
 async function getTf(): Promise<typeof TF> {
-  if (!_tf) _tf = await import('@tensorflow/tfjs')
+  if (!_tf) _tf = await import('@tensorflow/tfjs').catch((e: unknown) => { throw downloadError('Style transfer', e) })
   return _tf
 }
 
@@ -64,7 +65,7 @@ async function loadModels(onProgress?: (msg: string) => void): Promise<void> {
         tf, STYLE_NET_URL, STYLE_NET_IDB, onProgress, 'Style model (~10 MB)'
       )
     } catch (e: unknown) {
-      throw new Error('The style models could not be downloaded. Check your connection and try again.', { cause: e })
+      throw downloadError('Style transfer', e)
     }
   }
 
@@ -74,7 +75,7 @@ async function loadModels(onProgress?: (msg: string) => void): Promise<void> {
         tf, TRANSFORM_NET_URL, TRANSFORM_NET_IDB, onProgress, 'Transform model (~2.5 MB)'
       )
     } catch (e: unknown) {
-      throw new Error('The style models could not be downloaded. Check your connection and try again.', { cause: e })
+      throw downloadError('Style transfer', e)
     }
   }
 }

@@ -184,3 +184,32 @@ export async function openMobileTool(page: Page, name: string): Promise<void> {
 export async function closeMobileTool(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^(done|close)$/i }).first().tap()
 }
+
+/** From the start screen: a collage of one photo, opened in the editor */
+export async function makeCollage(page: Page, photo: PhotoFile): Promise<void> {
+  await collageButton(page).click()
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: /^add photo 1$/i }).click()
+  await (await choosing).setFiles(photo)
+  await page.getByRole('button', { name: /^create collage$/i }).click()
+  await expect(preview(page)).toBeVisible()
+}
+
+/** Picks the Remove tool with a brush big enough for the blemish in `testPhoto` */
+export async function pickRemoveTool(page: Page): Promise<void> {
+  await page.getByLabel('Drawing tools').getByRole('button', { name: /remove/i }).click()
+  await page.locator('canvas.shadow-2xl').hover()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  for (let i = 0; i < 9; i++) await page.keyboard.press(']')
+}
+
+/** Holds back a script of the app, so that its work takes until the returned function is called */
+export async function holdBack(page: Page, script: string): Promise<() => void> {
+  let release = (): void => undefined
+  const released = new Promise<void>((resolve) => { release = resolve })
+  await page.route(`**/${script}*`, async (route) => {
+    await released
+    await route.continue()
+  })
+  return release
+}

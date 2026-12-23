@@ -12,8 +12,9 @@ import {
   openWhatsAppShare,
 } from '../utils/shareUtils'
 import { announce } from '../utils/announce'
-import { usePrepared } from '../utils/usePrepared'
+import { useFinishedPhoto } from '../hooks/useFinishedPhoto'
 import { Dialog, DialogHeader } from './Dialog'
+import { WaitNotice } from './WaitNotice'
 
 function TwitterIcon(): React.JSX.Element {
   return (
@@ -76,18 +77,20 @@ function CheckIcon(): React.JSX.Element {
 
 interface ShareModalProps {
   renderFull: () => Promise<RenderResult>
+  /** Changes whenever the photo or its edits do */
+  photoVersion: object
   onClose: () => void
   onBeforeAfter?: () => void
 }
 
-export function ShareModal({ renderFull, onClose, onBeforeAfter }: ShareModalProps) {
+export function ShareModal({ renderFull, photoVersion, onClose, onBeforeAfter }: ShareModalProps) {
   const [copied, setCopied] = useState<boolean>(false)
   const [instaCopied, setInstaCopied] = useState<boolean>(false)
   const [twitterCopied, setTwitterCopied] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const hasNativeShare = supportsNativeShare()
   const prepareImage = useCallback(async (): Promise<Blob> => canvasToBlob((await renderFull()).canvas), [renderFull])
-  const { value: image, error: prepareError, retry } = usePrepared(prepareImage)
+  const { value: image, error: prepareError, retry, waitingFor, stopWaiting } = useFinishedPhoto(prepareImage, photoVersion)
   const preparing = !image && !prepareError
 
   const handleCopy = async (): Promise<void> => {
@@ -162,7 +165,9 @@ export function ShareModal({ renderFull, onClose, onBeforeAfter }: ShareModalPro
     <Dialog label="Share" onClose={onClose}>
       <DialogHeader title="Share" onClose={onClose} />
 
-      {preparing && (
+      <WaitNotice waitingFor={waitingFor} onSkip={stopWaiting} />
+
+      {preparing && !waitingFor && (
         <div role="status" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-400 text-sm">
           Preparing your photo…
         </div>

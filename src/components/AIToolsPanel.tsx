@@ -14,9 +14,11 @@ import { suggestFilters } from '../utils/filterSuggestions'
 import { getStyleImages } from '../utils/styleImages'
 import { upscaleImage } from '../utils/upscale'
 import { denoisePhoto } from '../utils/denoise'
-import { aiJobs, useAiJobs, type AiJobKind } from '../state/aiJobs'
+import { aiJobs, findSubject, useAiJobs, type AiJobKind } from '../state/aiJobs'
+import { bakeRetouch, bakeRetouchIntoCutout } from '../render/bakeRetouch'
+import { usePhotoWork } from '../state/photoWork'
 import { JobStatus } from './JobStatus'
-import type { EditState } from '../types'
+import type { EditState, RetouchOp } from '../types'
 
 interface FilterSuggestion {
   filter: string
@@ -27,16 +29,17 @@ interface FilterSuggestion {
 
 interface AIToolsPanelProps {
   imageSrc: string | null
-  onImageReplace: (dataUrl: string) => void
+  retouch: EditState['retouch']
+  onImageReplace: (dataUrl: string, baked: readonly RetouchOp[]) => boolean
   getUnedited: () => Promise<HTMLCanvasElement>
   onApplyChange?: (updater: ((prev: EditState) => EditState) | Partial<EditState>) => void
 }
 
-export function AIToolsPanel({ imageSrc, onImageReplace, getUnedited, onApplyChange }: AIToolsPanelProps): React.JSX.Element {
+export function AIToolsPanel({ imageSrc, retouch = [], onImageReplace, getUnedited, onApplyChange }: AIToolsPanelProps): React.JSX.Element {
   const { running, cutout } = useAiJobs()
   const { handlePortraitCrop } = usePortraitCrop(imageSrc, onApplyChange!)
-  /** One at a time: each of these replaces the photo */
-  const busy = running !== null
+  /** One at a time: each of these replaces the photo, and a removal would still paint over the new one */
+  const busy = usePhotoWork() !== null
   const isRunning = (kind: AiJobKind): boolean => running?.kind === kind
 
   const [styleStrength, setStyleStrength] = useState<number>(0.8)
@@ -52,39 +55,48 @@ export function AIToolsPanel({ imageSrc, onImageReplace, getUnedited, onApplyCha
   const styleFileRef = useRef<HTMLInputElement>(null)
   const styleImages = useMemo(() => getStyleImages(), [])
 
+  /** These tools get the retouched photo, so `retouch` is part of their result */
+  const replacePhoto = (result: string): void => {
+    if (!onImageReplace(result, retouch)) {
+      throw new Error('You undid some retouching while this was running, so the result was not used. Please run it again.')
+    }
+  }
+
   const handleRemoveBackground = (): void => {
     if (!imageSrc) return
     void aiJobs.run(
       'background',
-      ({ report }) => {
+      async ({ report }) => {
         report('Loading...', 0)
-        return removeBackground(imageSrc, ({ key, percent }) => report(key, percent))
+        const original = await bakeRetouch(imageSrc, retouch)
+        return { original, subject: await removeBackground(original, report) }
       },
-      (result) => {
-        aiJobs.setCutout({ src: result, original: imageSrc, usedIn: [imageSrc, result] })
-        onImageReplace(result)
+      ({ original, subject }) => {
+        replacePhoto(subject)
+        aiJobs.setCutout({ original, uses: [{ photo: imageSrc, baked: retouch, subject }, { photo: subject, baked: [], subject }] })
       },
     )
   }
 
-  // Not for other photos, or ones changed since: the cut-out would undo those changes.
-  const canReplaceBackground = !!cutout && !!imageSrc && cutout.usedIn.includes(imageSrc)
+  const current = findSubject(cutout, imageSrc, retouch)
 
   const applyBgReplace = (type: 'solid' | 'gradient' | 'scene' | 'blur', value: string | GradientConfig | { id: string; name: string; colors: string[]; angle: number }): void => {
-    if (!cutout) return
+    if (!cutout || !current) return
     void aiJobs.run(
       'replace-background',
       async ({ report }) => {
         report('Applying...')
-        const subject = drawPhoto(await loadPhoto(cutout.src))
-        if (type === 'solid') return replaceBackgroundSolid(subject, value as string)
-        if (type === 'gradient') return replaceBackgroundGradient(subject, value as GradientConfig)
-        if (type === 'scene') return replaceBackgroundScene(subject, value as { id: string; name: string; colors: string[]; angle: number })
-        return replaceBackgroundBlur(subject, cutout.original, blurAmount)
+        const subject = await bakeRetouchIntoCutout(current.subject, current.missing)
+        const canvas = drawPhoto(await loadPhoto(subject))
+        const photo = type === 'solid' ? replaceBackgroundSolid(canvas, value as string)
+          : type === 'gradient' ? replaceBackgroundGradient(canvas, value as GradientConfig)
+            : type === 'scene' ? replaceBackgroundScene(canvas, value as { id: string; name: string; colors: string[]; angle: number })
+              : await replaceBackgroundBlur(canvas, cutout.original, blurAmount)
+        return { photo, subject }
       },
-      (result) => {
-        aiJobs.setCutout({ ...cutout, usedIn: [...cutout.usedIn, result] })
-        onImageReplace(result)
+      ({ photo, subject }) => {
+        replacePhoto(photo)
+        aiJobs.setCutout({ ...cutout, uses: [...cutout.uses, { photo, baked: [], subject }] })
       },
     )
   }
@@ -119,12 +131,12 @@ export function AIToolsPanel({ imageSrc, onImageReplace, getUnedited, onApplyCha
         report('Starting...')
         const url = typeof style === 'string' ? style : URL.createObjectURL(style)
         try {
-          return await applyStyleTransfer(imageSrc, url, styleStrength, report)
+          return await applyStyleTransfer(await bakeRetouch(imageSrc, retouch), url, styleStrength, report)
         } finally {
           if (typeof style !== 'string') URL.revokeObjectURL(url)
         }
       },
-      (result) => { onImageReplace(result) },
+      replacePhoto,
     )
   }
 
@@ -135,14 +147,14 @@ export function AIToolsPanel({ imageSrc, onImageReplace, getUnedited, onApplyCha
   }
 
   const handleUpscale = (): void => {
-    if (imageSrc) void aiJobs.run('upscale', (job) => upscaleImage(imageSrc, job), ({ src, width, height }) => {
-      onImageReplace(src)
+    if (imageSrc) void aiJobs.run('upscale', async (job) => upscaleImage(await bakeRetouch(imageSrc, retouch), job), ({ src, width, height }) => {
+      replacePhoto(src)
       return `Done. Your photo is now ${width}×${height}.`
     })
   }
 
   const handleDenoise = (): void => {
-    if (imageSrc) void aiJobs.run('denoise', (job) => denoisePhoto(imageSrc, denoiseStrength, job), (result) => { onImageReplace(result) })
+    if (imageSrc) void aiJobs.run('denoise', async (job) => denoisePhoto(await bakeRetouch(imageSrc, retouch), denoiseStrength, job), replacePhoto)
   }
 
   const handleSuggestFilters = async (): Promise<void> => {
@@ -179,7 +191,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, getUnedited, onApplyCha
       </div>
 
       {/* Background Replacement */}
-      {canReplaceBackground && (
+      {current && (
         <div className="bg-zinc-900/80 rounded-xl p-4 border border-zinc-800">
           <h3 className="text-sm font-semibold text-zinc-300 mb-2">Replace Background</h3>
           <p className="text-[10px] text-zinc-500 mb-3">Choose a new background for your image.</p>

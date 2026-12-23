@@ -22,39 +22,45 @@ export interface Prepared<T> {
 interface PreparedState<T> {
   value: T | null
   error: string | null
+  /** What it was made from */
+  prepare: unknown
+  version: unknown
 }
 
-const PENDING = { value: null, error: null }
+const PENDING = { value: null, error: null, prepare: null, version: null }
 
 /**
- * Run slow work once when a dialog opens. Both value and error are null while
- * it runs. `prepare` must be stable (useCallback).
+ * Run slow work when a dialog opens, and again when `prepare` or `version` changes.
+ * Both value and error are null while it runs or while `prepare` is null. `prepare`
+ * must be stable (useCallback).
  */
-export function usePrepared<T>(prepare: () => Promise<T>): Prepared<T> {
+export function usePrepared<T>(prepare: (() => Promise<T>) | null, version: unknown = null): Prepared<T> {
   const [state, setState] = useState<PreparedState<T>>(PENDING)
   const [attempt, setAttempt] = useState<number>(0)
 
   useEffect(() => {
+    if (!prepare) return
     let current = true
     const run = async (): Promise<void> => {
       await waitForPaint()
       if (!current) return
       try {
         const value = await prepare()
-        if (current) setState({ value, error: null })
+        if (current) setState({ value, error: null, prepare, version })
       } catch (err: unknown) {
         console.error('Could not prepare the photo', err)
-        if (current) setState({ value: null, error: describePrepareError(err) })
+        if (current) setState({ value: null, error: describePrepareError(err), prepare, version })
       }
     }
     void run()
     return () => { current = false }
-  }, [prepare, attempt])
+  }, [prepare, version, attempt])
 
   const retry = useCallback((): void => {
     setState(PENDING)
     setAttempt((n) => n + 1)
   }, [])
 
-  return { ...state, retry }
+  const isCurrent = state.prepare === prepare && state.version === version
+  return { value: isCurrent ? state.value : null, error: isCurrent ? state.error : null, retry }
 }

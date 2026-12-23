@@ -3,7 +3,7 @@ import {
   applyEdit, createHistory, endGroup, redoStep, replacePhoto, resetAll, undoStep,
   type ApplyOptions, type EditHistory, type EditStateUpdater,
 } from '../state/history'
-import type { EditState } from '../types'
+import type { EditState, RetouchOp } from '../types'
 
 export type { ApplyOptions } from '../state/history'
 
@@ -17,8 +17,11 @@ export interface UseEditHistoryReturn {
   applyChange: (updater: EditStateUpdater, options?: ApplyOptions) => void
   applySliderChange: (key: string, value: number) => void
   applyNestedSliderChange: (updater: EditStateUpdater) => void
-  /** Swap in an AI-edited version of the open photo, as one undo step */
-  replaceImage: (src: string) => void
+  /**
+   * Swap in an AI-edited version of the open photo, as one undo step. `baked` is the
+   * retouching it already contains. False when it no longer fits and was not used.
+   */
+  replaceImage: (src: string, baked?: readonly RetouchOp[]) => boolean
   /** Open a photo (or close it with null) with a fresh history */
   openImage: (src: string | null, original?: string | null, editState?: EditState) => void
   undo: () => void
@@ -67,9 +70,11 @@ export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
   }, [applyInBurst])
 
   const { originalImageSrc } = history
-  const replaceImage = useCallback((src: string) => {
+  const replaceImage = useCallback((src: string, baked?: readonly RetouchOp[]): boolean => {
     // AI tools take a while: drop the result if another photo was opened meanwhile
-    update((h) => (h.originalImageSrc === originalImageSrc ? replacePhoto(h, src) : h))
+    const replaced = historyRef.current.originalImageSrc === originalImageSrc ? replacePhoto(historyRef.current, src, baked) : null
+    if (replaced) update(() => replaced)
+    return replaced !== null
   }, [update, originalImageSrc])
 
   const openImage = useCallback((src: string | null, original: string | null = src, editState: EditState = initialState) => {

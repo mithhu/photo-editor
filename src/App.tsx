@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useRef, useEffect, useCallback } from 'react'
+import { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
@@ -6,8 +6,8 @@ import { useEditHistory } from './hooks/useEditHistory'
 import { useIncomingPhotos } from './hooks/useIncomingPhotos'
 import { useProjectSave } from './hooks/useProjectSave'
 import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
-import { hasEdits } from './state/history'
-import type { Project } from './state/projectStore'
+import { isEdited } from './state/projectStore'
+import { getPhotoWork } from './state/photoWork'
 import { openPhoto, toDataUrl } from './utils/openPhoto'
 import { useFaceToolsRecovery } from './hooks/useFaceTools'
 import { aiJobs } from './state/aiJobs'
@@ -20,6 +20,9 @@ import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SaveStatus } from './components/SaveStatus'
+import { SavedProjects } from './components/SavedProjects'
+import { UpdateNotice } from './components/UpdateNotice'
+import { photoThumbnail } from './utils/photoThumbnail'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
 import type { EditState, TextOverlay, FaceKeypoint, SelectionCommand } from './types'
 
@@ -90,11 +93,6 @@ function newTextOverlay(): TextOverlay {
   }
 }
 
-/** blob: links stop working once their owner drops them; undo and autosave need the photo itself */
-async function keepPhoto(src: string): Promise<string> {
-  return src.startsWith('blob:') ? toDataUrl(await (await fetch(src)).blob()) : src
-}
-
 export default function App() {
   const [mode, setMode] = useState<'editor' | 'collage' | 'batch'>('editor')
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
@@ -105,7 +103,6 @@ export default function App() {
   const [showExportDialog, setShowExportDialog] = useState<boolean>(false)
   const [showCompare, setShowCompare] = useState<boolean>(false)
   const [showShortcutsOverlay, setShowShortcutsOverlay] = useState<boolean>(false)
-  const [swRegistration, setSwRegistration] = useState<ServiceWorkerRegistration | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const editorRef = useRef<EditorCanvasHandle | null>(null)
   const viewportRef = useRef<{ w: number; h: number }>({ w: 1000, h: 700 })
@@ -151,6 +148,7 @@ export default function App() {
 
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
+  const photoVersion = useMemo(() => ({ imageSrc, editState, faceKeypoints }), [imageSrc, editState, faceKeypoints])
   const faceToolsRecovery = useFaceToolsRecovery()
   const [showTour, setShowTour] = useState<boolean>(false)
 
@@ -158,7 +156,8 @@ export default function App() {
 
   const handleTourComplete = useCallback(() => setShowTour(false), [])
 
-  const { saveState, saveChecked, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
+  const makeThumbnail = useCallback(() => photoThumbnail(canvasRef.current), [])
+  const { saveState, saveChecked, savedProjects, openSaved, discardSaved, clear, flush, reload } = useProjectSave(imageSrc, originalImageSrc, editState, makeThumbnail)
 
   useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
 
@@ -189,16 +188,6 @@ export default function App() {
     }
     window.addEventListener('beforeinstallprompt', handler)
     return () => window.removeEventListener('beforeinstallprompt', handler)
-  }, [])
-
-  useEffect(() => {
-    const handler = (e: Event) => setSwRegistration((e as CustomEvent<ServiceWorkerRegistration>).detail)
-    window.addEventListener('sw-update-available', handler)
-    // An update can already be waiting before this listener exists
-    if (navigator.serviceWorker?.controller) {
-      navigator.serviceWorker.getRegistration().then((reg) => { if (reg?.waiting) setSwRegistration(reg) }).catch(() => undefined)
-    }
-    return () => window.removeEventListener('sw-update-available', handler)
   }, [])
 
   const handleInstall = async (): Promise<void> => {
@@ -248,7 +237,6 @@ export default function App() {
 
   const handleImageLoad = (src: string): void => {
     openImage(src)
-    dismissSavedProject()
     try {
       if (!localStorage.getItem('photosai-tour-completed')) {
         setTimeout(() => setShowTour(true), 600)
@@ -280,9 +268,14 @@ export default function App() {
     announce('Photo enhanced')
   }
 
-  const isEdited = (p: Pick<Project, 'imageSrc' | 'originalImageSrc' | 'editState'>): boolean =>
-    p.imageSrc !== p.originalImageSrc || hasEdits(p.editState, INITIAL_EDIT_STATE)
   const openHasEdits = !!imageSrc && !!originalImageSrc && isEdited({ imageSrc, originalImageSrc, editState })
+
+  /** Every way to start with another photo goes through here. Projects of closed tabs keep their own save. */
+  const openNewPhoto = (src: string): boolean => {
+    if (openHasEdits && !window.confirm('Open this photo? Your edits to the current one will be lost.')) return false
+    handleImageLoad(src)
+    return true
+  }
 
   const handleFile = async (file: File): Promise<void> => {
     if (opening) return
@@ -292,11 +285,7 @@ export default function App() {
       const { blob, note } = await openPhoto(file)
       const src = await toDataUrl(blob)
       setOpening(false)
-      const question = openHasEdits ? 'Open this photo? Your edits to the current one will be lost.'
-        : savedProject && !imageSrc && isEdited(savedProject) ? 'Open this photo? Your unsaved project will be deleted.'
-          : null
-      if (question && !window.confirm(question)) return
-      handleImageLoad(src)
+      if (!openNewPhoto(src)) return
       if (note) setOpenMessage({ kind: 'note', text: note })
     } catch (err: unknown) {
       setOpening(false)
@@ -317,18 +306,14 @@ export default function App() {
     import('./utils/beautyPipeline').then((m) => m.invalidateFaceCache()).catch(() => undefined)
   }
 
-  const handleRestore = (): void => {
-    if (!savedProject) return
-    openImage(savedProject.imageSrc, savedProject.originalImageSrc, savedProject.editState)
-    dismissSavedProject()
-  }
-
-  const handleImageReplace = async (src: string): Promise<void> => {
-    try {
-      replaceImage(await keepPhoto(src))
-    } catch {
-      window.alert('The new version of your photo could not be opened. Please try again.')
+  const handleRestore = async (id: string): Promise<void> => {
+    const project = await openSaved(id)
+    if (!project) {
+      setOpenMessage({ kind: 'error', text: 'This project could not be opened. It may have been deleted in another tab.' })
+      return
     }
+    setOpenMessage(null)
+    openImage(project.imageSrc, project.originalImageSrc, project.editState)
   }
 
   const closeDialogs = (): void => {
@@ -342,11 +327,10 @@ export default function App() {
 
   const handleDownload = (): void => setShowExportDialog(true)
 
-  const handleUpdate = (): void => {
-    const waiting = swRegistration?.waiting
-    if (waiting) {
-      waiting.postMessage('SKIP_WAITING')
-    }
+  const handleUpdate = async (): Promise<void> => {
+    if (getPhotoWork() && !window.confirm('A tool is still working on your photo. Reload and lose its result?')) return
+    if (!await flush() && !window.confirm('Your latest changes could not be saved. Reload anyway and lose them?')) return
+    reload()
   }
 
   if (mode === 'collage') {
@@ -354,8 +338,7 @@ export default function App() {
       <Suspense fallback={<EditorFallback />}>
         <CollageBuilder
           onComplete={(dataUrl: string) => {
-            handleImageLoad(dataUrl)
-            setMode('editor')
+            if (openNewPhoto(dataUrl)) setMode('editor')
           }}
           onBack={() => setMode('editor')}
         />
@@ -379,27 +362,12 @@ export default function App() {
     return (
       <main className={`min-h-dvh flex flex-col items-center justify-center px-6 pb-6 pt-[max(1.5rem,env(safe-area-inset-top))] ${saveChecked ? '' : 'invisible'}`}>
         {openPhotoStatus}
-        {swRegistration && (
-          <div className="fixed top-0 inset-x-0 flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-white text-sm font-medium z-50">
-            <span role="status">A new version is available!</span>
-            <button onClick={handleUpdate} className="px-3 py-1 bg-zinc-900 text-indigo-400 rounded-lg text-xs font-semibold hover:bg-zinc-800 transition-colors">Update Now</button>
-            <button onClick={() => setSwRegistration(null)}
-            aria-label="Dismiss" className="px-2 py-1 text-white text-lg leading-none">×</button>
-          </div>
-        )}
+        <UpdateNotice onUpdate={handleUpdate} className="fixed top-0 inset-x-0 z-50" />
         <h1 className="text-4xl font-bold tracking-tight mb-1">
           <span className="text-indigo-400">Photos</span><span className="text-zinc-200">AI</span>
         </h1>
         <p className="text-zinc-500 text-sm mb-8">AI-powered photo editing in your browser</p>
-        {savedProject && (
-          <div className="mb-4 p-4 bg-zinc-800 border border-zinc-700 rounded-xl text-center">
-            <p className="text-zinc-300 text-sm mb-2">You have an unsaved project</p>
-            <div className="flex gap-2 justify-center">
-              <button onClick={handleRestore} className="px-4 py-2 bg-indigo-500 text-white rounded-lg text-sm font-medium">Restore</button>
-              <button onClick={clear} className="px-4 py-2 bg-zinc-700 text-zinc-300 rounded-lg text-sm">Discard</button>
-            </div>
-          </div>
-        )}
+        <SavedProjects projects={savedProjects} onRestore={(id) => void handleRestore(id)} onDiscard={discardSaved} />
         <div className="w-full max-w-md">
           <ImageUpload onFile={(file) => void handleFile(file)} loading={opening} />
           {installPrompt && (
@@ -435,24 +403,7 @@ export default function App() {
 
   return (
     <div className="h-dvh flex flex-col overflow-hidden safe-area-top safe-area-x">
-      {swRegistration && (
-        <div className="flex items-center justify-center gap-3 px-4 py-2 bg-indigo-500 text-white text-sm font-medium">
-          <span role="status">A new version is available!</span>
-          <button
-            onClick={handleUpdate}
-            className="px-3 py-1 bg-zinc-900 text-indigo-400 rounded-lg text-xs font-semibold hover:bg-zinc-800 transition-colors"
-          >
-            Update Now
-          </button>
-          <button
-            onClick={() => setSwRegistration(null)}
-            aria-label="Dismiss"
-            className="px-2 py-1 text-white text-lg leading-none"
-          >
-            ×
-          </button>
-        </div>
-      )}
+      <UpdateNotice onUpdate={handleUpdate} />
       <EditorHeader
         onUndo={undo}
         onRedo={redo}
@@ -498,7 +449,7 @@ export default function App() {
               historyIndex={historyIndex}
               historyLength={historyLength}
               imageSrc={imageSrc}
-              onImageReplace={handleImageReplace}
+              onImageReplace={replaceImage}
               canvasRef={canvasRef}
               getUnedited={getUnedited}
               onApplyChange={applyChange}
@@ -516,7 +467,7 @@ export default function App() {
             faceKeypoints={faceKeypoints}
             onAddText={addTextOverlay}
             imageSrc={imageSrc}
-            onImageReplace={handleImageReplace}
+            onImageReplace={replaceImage}
             canvasRef={canvasRef}
             getUnedited={getUnedited}
             onApplyChange={applyChange}
@@ -540,6 +491,7 @@ export default function App() {
         {showShareModal && (
           <ShareModal
             renderFull={renderFull}
+            photoVersion={photoVersion}
             onClose={() => setShowShareModal(false)}
             onBeforeAfter={() => { setShowShareModal(false); setShowBeforeAfter(true) }}
           />
@@ -548,12 +500,14 @@ export default function App() {
           <BeforeAfterCard
             originalSrc={originalImageSrc}
             renderFull={renderFull}
+            photoVersion={photoVersion}
             onClose={() => setShowBeforeAfter(false)}
           />
         )}
         {showExportDialog && (
           <ExportDialog
             renderFull={renderFull}
+            photoVersion={photoVersion}
             getOutputSize={getOutputSize}
             onClose={() => setShowExportDialog(false)}
           />

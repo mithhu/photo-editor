@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { INITIAL_EDIT_STATE } from '../constants'
+import type { RetouchOp } from '../types'
 import { applyEdit, createHistory, endGroup, redoStep, replacePhoto, resetAll, undoStep, type EditHistory } from './history'
 
 const start = (): EditHistory => createHistory(INITIAL_EDIT_STATE, 'photo-a')
+const replaced = (h: EditHistory, src: string, baked?: RetouchOp[]): EditHistory => {
+  const next = replacePhoto(h, src, baked)
+  if (!next) throw new Error('The new photo was not used')
+  return next
+}
 const mask = new Uint8Array([1, 0, 1, 0]).buffer
 const selection = { selectionMask: mask, selectionSize: { w: 2, h: 2 } }
 
@@ -83,12 +89,23 @@ describe('selection', () => {
 
 describe('replacing the photo', () => {
   it('is one undoable step that keeps the edits', () => {
-    let h = replacePhoto(applyEdit(start(), { brightness: 1.2 }), 'photo-b')
+    let h = replaced(applyEdit(start(), { brightness: 1.2 }), 'photo-b')
     expect(h.present).toMatchObject({ imageSrc: 'photo-b', editState: { brightness: 1.2 } })
     expect(h.originalImageSrc).toBe('photo-a')
     h = undoStep(h)
     expect(h.present).toMatchObject({ imageSrc: 'photo-a', editState: { brightness: 1.2 } })
     expect(redoStep(h).present.imageSrc).toBe('photo-b')
+  })
+
+  it('takes over the retouching that is part of the new photo, in the same step', () => {
+    const heal = (radius: number): RetouchOp => ({ type: 'heal', points: [], dx: 0, dy: 0, radius })
+    const [baked, later] = [heal(0.1), heal(0.2)]
+    const during = applyEdit(applyEdit(start(), { retouch: [baked] }), { retouch: [baked, later] })
+    const h = replaced(during, 'photo-b', [baked])
+    expect(h.present).toMatchObject({ imageSrc: 'photo-b', editState: { retouch: [later] } })
+    expect(undoStep(h).present).toMatchObject({ imageSrc: 'photo-a', editState: { retouch: [baked, later] } })
+    // Undone while the tool ran: the new photo would bring it back
+    expect(replacePhoto(undoStep(undoStep(during)), 'photo-b', [baked])).toBeNull()
   })
 
   it('does nothing when no photo is open', () => {
@@ -98,7 +115,7 @@ describe('replacing the photo', () => {
 
   it('drops the oldest steps when the photos get too big to keep', () => {
     let h = start()
-    for (let i = 0; i < 6; i++) h = replacePhoto(h, String(i).repeat(60_000_000))
+    for (let i = 0; i < 6; i++) h = replaced(h, String(i).repeat(60_000_000))
     expect(h.past.map((s) => s.imageSrc?.[0])).toEqual(['2', '3', '4'])
   })
 })
@@ -113,7 +130,7 @@ describe('resetting everything', () => {
   })
 
   it('also returns to the original photo', () => {
-    const h = resetAll(replacePhoto(applyEdit(start(), { brightness: 1.2 }), 'photo-b'), INITIAL_EDIT_STATE)
+    const h = resetAll(replaced(applyEdit(start(), { brightness: 1.2 }), 'photo-b'), INITIAL_EDIT_STATE)
     expect(h.present).toEqual(start().present)
     expect(undoStep(h).present).toMatchObject({ imageSrc: 'photo-b', editState: { brightness: 1.2 } })
   })

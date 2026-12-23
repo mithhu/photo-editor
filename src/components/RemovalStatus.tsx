@@ -14,8 +14,7 @@ export function RemovalStatus({ job, onCancel, onDismiss }: RemovalStatusProps) 
     <div
       role={failed ? 'alert' : 'status'}
       // The canvas behind it paints on press
-      onMouseDown={(e) => e.stopPropagation()}
-      onTouchStart={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
       className={`absolute top-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 max-w-[calc(100%-1rem)] px-3 py-1.5 rounded-lg text-xs shadow-lg ${
         failed ? 'bg-red-900/90 text-red-100' : 'bg-zinc-800/95 text-zinc-200'
       }`}

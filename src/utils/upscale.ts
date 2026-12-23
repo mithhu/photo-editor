@@ -2,6 +2,7 @@ import type Upscaler from 'upscaler'
 import { getRenderLimits } from '../render/limits'
 import type { JobContext } from '../state/aiJobs'
 import { boxBlur } from './blur'
+import { downloadError } from './downloadError'
 import { canvasToDataUrl, drawPhoto, loadPhoto } from './photoCanvas'
 import { cutIntoTiles, describeTimeLeft, describeUpscaleLimit, UPSCALE_FACTOR, type Tile } from './upscalePlan'
 
@@ -97,8 +98,8 @@ export async function upscaleImage(src: string, { signal, report }: JobContext):
   if (limit) throw new Error(limit)
 
   report('Loading the upscale model...')
-  const upscaler = await getUpscaler().catch(() => {
-    throw new Error('The upscale model could not be downloaded. Check your connection and try again.')
+  const upscaler = await getUpscaler().catch((err: unknown) => {
+    throw downloadError('The upscaler', err)
   })
   signal.throwIfAborted()
 
