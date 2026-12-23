@@ -9,24 +9,24 @@ export interface PixelFilterOp {
 
 export function applyBrightness(r: number, g: number, b: number, amount: number): RGBTuple {
   const f = amount
-  return [clamp(r * f), clamp(g * f), clamp(b * f)]
+  return [r * f, g * f, b * f]
 }
 
 export function applyContrast(r: number, g: number, b: number, amount: number): RGBTuple {
   const f = amount
   return [
-    clamp(((r / 255 - 0.5) * f + 0.5) * 255),
-    clamp(((g / 255 - 0.5) * f + 0.5) * 255),
-    clamp(((b / 255 - 0.5) * f + 0.5) * 255),
+    ((r / 255 - 0.5) * f + 0.5) * 255,
+    ((g / 255 - 0.5) * f + 0.5) * 255,
+    ((b / 255 - 0.5) * f + 0.5) * 255,
   ]
 }
 
 export function applySaturate(r: number, g: number, b: number, amount: number): RGBTuple {
   const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b
   return [
-    clamp(gray + (r - gray) * amount),
-    clamp(gray + (g - gray) * amount),
-    clamp(gray + (b - gray) * amount),
+    gray + (r - gray) * amount,
+    gray + (g - gray) * amount,
+    gray + (b - gray) * amount,
   ]
 }
 
@@ -35,18 +35,18 @@ export function applySepia(r: number, g: number, b: number, amount: number): RGB
   const sg = 0.349 * r + 0.686 * g + 0.168 * b
   const sb = 0.272 * r + 0.534 * g + 0.131 * b
   return [
-    clamp(r + (sr - r) * amount),
-    clamp(g + (sg - g) * amount),
-    clamp(b + (sb - b) * amount),
+    r + (sr - r) * amount,
+    g + (sg - g) * amount,
+    b + (sb - b) * amount,
   ]
 }
 
 export function applyGrayscale(r: number, g: number, b: number, amount: number): RGBTuple {
   const gray = 0.2126 * r + 0.7152 * g + 0.0722 * b
   return [
-    clamp(r + (gray - r) * amount),
-    clamp(g + (gray - g) * amount),
-    clamp(b + (gray - b) * amount),
+    r + (gray - r) * amount,
+    g + (gray - g) * amount,
+    b + (gray - b) * amount,
   ]
 }
 
@@ -73,10 +73,19 @@ export function applyHueRotate(r: number, g: number, b: number, degrees: number)
   return [nr, ng, nb]
 }
 
+/** Warmer (above 0) or cooler. Black has no colour to shift. */
+export function applyWarmth(r: number, g: number, b: number, amount: number): RGBTuple {
+  const t = clamp(0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 * 4
+  const w = t >= 1 ? 1 : t * t * (3 - 2 * t)
+  const shift = amount * 0.117 * 255 * w
+  return [r + shift, g, b - shift]
+}
+
 /**
  * Apply a sequence of filter operations to pixel data in-place.
  * Each op is { type: string, value: number }.
- * This replaces ctx.filter for iOS compatibility.
+ * Makes the filter thumbnails, so it must match the filter step in webglRenderer.ts:
+ * only hue-rotate clamps on the way. The final clamp is the pixel array's own.
  */
 export function applyPixelFilters(imgData: ImageData, ops: PixelFilterOp[]): void {
   if (!ops || ops.length === 0) return
@@ -103,6 +112,9 @@ export function applyPixelFilters(imgData: ImageData, ops: PixelFilterOp[]): voi
           break
         case 'hue-rotate':
           [r, g, b] = applyHueRotate(r, g, b, value)
+          break
+        case 'warmth':
+          [r, g, b] = applyWarmth(r, g, b, value)
           break
       }
     }
