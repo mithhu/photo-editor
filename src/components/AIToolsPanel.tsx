@@ -123,7 +123,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
           if (typeof style !== 'string') URL.revokeObjectURL(url)
         }
       },
-      onImageReplace,
+      (result) => { onImageReplace(result) },
     )
   }
 
@@ -141,7 +141,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
   }
 
   const handleDenoise = (): void => {
-    if (imageSrc) void aiJobs.run('denoise', (job) => denoisePhoto(imageSrc, denoiseStrength, job), onImageReplace)
+    if (imageSrc) void aiJobs.run('denoise', (job) => denoisePhoto(imageSrc, denoiseStrength, job), (result) => { onImageReplace(result) })
   }
 
   const handleSuggestFilters = (): void => {

@@ -104,7 +104,7 @@ export function createAiJobs(): AiJobs {
         isOwnResult = !KEEPS_PHOTO.includes(kind)
         const message = apply(result)
         current = null
-        update({ running: null, outcome: message ? { kind, failed: false, message } : null })
+        update({ running: null, outcome: typeof message === 'string' ? { kind, failed: false, message } : null })
       } catch (error: unknown) {
         // Cancelled, or for a photo that is no longer open
         if (!isCurrent()) return

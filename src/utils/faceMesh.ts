@@ -114,12 +114,21 @@ function toPixels(landmarks: NormalizedLandmarkList, width: number, height: numb
   return { keypoints: landmarks.map(({ x, y, z }) => ({ x: x * width, y: y * height, z: z * width })) }
 }
 
+function emptyPicture(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 32
+  canvas.getContext('2d')!.fillRect(0, 0, 32, 32)
+  return canvas
+}
+
 async function detect(input: HTMLCanvasElement): Promise<DetectedFace[]> {
   const mesh = await loadFaceMesh()
   let found: NormalizedLandmarkList[] = []
   try {
-    // It follows faces like in a video, and would start from the last photo's position.
-    mesh.reset()
+    // It follows faces like in a video, and would start from the last photo's
+    // position. An empty picture makes it forget; reset() is several times slower.
+    mesh.onResults(() => undefined)
+    await mesh.send({ image: emptyPicture() })
     mesh.onResults((results: Results) => { found = results.multiFaceLandmarks ?? [] })
     await mesh.send({ image: input })
   } catch (err) {
