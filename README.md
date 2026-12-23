@@ -11,7 +11,7 @@ A photo editor that runs in your browser. Built with React 19, TypeScript and Vi
 - **Colour** — curves, HSL, colour wheels, split tone, channel mixer, gradient map, `.cube` LUT import
 - **Filters** — 145 presets and 30 film emulations
 - **Effects** — grain, tilt-shift, light leaks, sharpen, glitch, oil paint, posterize, solarize, emboss, chromatic aberration, colour splash, mirror, frames, date stamp, overlays such as snow and bokeh
-- **Draw and retouch** — brush, eraser, blur brush, heal/clone, magic wand, eyedropper, radial and linear masks
+- **Draw and retouch** — brush, eraser, blur brush, heal/clone, object removal, magic wand, eyedropper, radial and linear masks
 - **Text and stickers** — text overlays, 31 text templates, shapes, emoji stickers, 46 face stickers, mood quotes, layer list with opacity and blend modes
 - **Face tools** — skin smoothing, reshape, makeup, expressions, ageing, lookalike match
 - **AI tools** — background removal and replacement, smart crop, portrait crop, style transfer, 2x upscale; plus noise reduction and a photo score

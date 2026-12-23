@@ -178,6 +178,7 @@
 - [x] One renderer for preview, export, share and batch (`src/render/`)
 - [x] Exports use the photo's own resolution instead of the screen size
 - [x] Healing and wand edits are non-destructive (`editState.retouch`)
+- [x] Remove tool — paint over something, or select it with the wand, and it is filled from its surroundings
 - [x] Autosave to IndexedDB, with a visible message when saving fails
 - [x] ESLint covers TypeScript; builds fail on type errors
 - [x] Unit tests (Vitest), pre-commit checks and GitHub Actions
