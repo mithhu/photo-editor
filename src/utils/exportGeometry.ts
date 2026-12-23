@@ -56,3 +56,16 @@ export function computeExportPlacement(source: Size, target: Size, mode: FitMode
     enlarged: scale > 1,
   }
 }
+
+export interface CutOff {
+  sides: 'left and right' | 'top and bottom'
+  /** Part of the photo that is lost, in whole percent (at least 1) */
+  percent: number
+}
+
+/** What filling the target cuts off the photo, or null if nothing is lost */
+export function describeCutOff({ sx, sy, sw, sh }: ExportPlacement, source: Size): CutOff | null {
+  if (sx <= 0 && sy <= 0) return null
+  const kept = (sw * sh) / (source.w * source.h)
+  return { sides: sx > sy ? 'left and right' : 'top and bottom', percent: Math.max(1, Math.round((1 - kept) * 100)) }
+}

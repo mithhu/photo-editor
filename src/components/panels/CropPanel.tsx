@@ -1,5 +1,6 @@
-import { useId, type ChangeEvent, type ReactNode } from 'react'
-import { CROP_RATIOS, setCropSide } from '../../utils/cropUtils'
+import { useId, useRef, type ReactNode } from 'react'
+import { CROP_RATIOS, setCropSide, type CropBox } from '../../utils/cropUtils'
+import { NumberField } from '../NumberField'
 import { CROP_RATIO_LABELS } from './config'
 import { OptionButton } from './OptionButton'
 import { actionClass, ERROR_BOX } from './panelUtils'
@@ -22,6 +23,8 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
   const { cropRatio, customCrop } = editState
   const id = useId()
   const cropping = editState.drawingMode === 'crop'
+  // Typing 80 passes 8 and could pass 88: each must not leave the other sides smaller for good
+  const cropBeforeTyping = useRef<CropBox>(FULL_CROP)
 
   const chooseRatio = (ratio: string): void => applyChange((s) => ({
     ...s,
@@ -61,16 +64,16 @@ export function CropPanel({ editState, applyChange, applyNestedSliderChange, por
           {(['x', 'y', 'w', 'h'] as const).map((k) => (
             <div key={k}>
               <label htmlFor={`${id}-${k}`} className="text-xs text-zinc-500">{k.toUpperCase()}</label>
-              <input
+              <NumberField
                 id={`${id}-${k}`}
-                type="number"
                 aria-label={CROP_FIELD_NAMES[k]}
-                min={0}
+                min={k === 'x' || k === 'y' ? 0 : 1}
                 max={100}
                 value={Math.round((customCrop ?? FULL_CROP)[k] * 100)}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                  const v = Number(e.target.value) / 100
-                  applyNestedSliderChange((s) => ({ ...s, customCrop: setCropSide(s.customCrop ?? FULL_CROP, k, v) }))
+                onFocus={() => { cropBeforeTyping.current = customCrop ?? FULL_CROP }}
+                onChange={(value) => {
+                  const crop = setCropSide(cropBeforeTyping.current, k, value / 100)
+                  applyNestedSliderChange((s) => ({ ...s, customCrop: crop }))
                 }}
                 className="w-full bg-zinc-800 px-2 py-1 rounded text-sm text-zinc-200"
               />

@@ -1,8 +1,11 @@
-import { useId, type ChangeEvent } from 'react'
+import { useId } from 'react'
+import { NumberField } from '../NumberField'
 import { actionClass, optionClass, patchGroup } from './panelUtils'
 import { computeLayout } from '../../render/layout'
 import type { PanelProps } from './types'
 import type { ImageDims } from './usePanelState'
+
+const MAX_SIDE = 10000
 
 interface ResizePanelProps extends PanelProps {
   imageDims: ImageDims | null
@@ -15,14 +18,16 @@ export function ResizePanel({ editState, applyChange, applyNestedSliderChange, i
   const shape = imageDims && computeLayout(imageDims, editState, { w: 1e6, h: 1e6 })
   const gap = compact ? '' : 'mb-3'
 
-  const setSide = (side: 'width' | 'height', input: number): void => {
-    const value = Math.max(0, Math.round(input))
-    if (!lockAspect || !shape || value === 0) {
+  /** 0 means the photo's own size */
+  const setSide = (side: 'width' | 'height', value: number): void => {
+    if (value === 0 && lockAspect) {
+      patchGroup(applyNestedSliderChange, 'resize', { width: 0, height: 0 })
+    } else if (!lockAspect || !shape) {
       patchGroup(applyNestedSliderChange, 'resize', { [side]: value })
     } else if (side === 'width') {
-      patchGroup(applyNestedSliderChange, 'resize', { width: value, height: Math.round(value * (shape.height / shape.width)) })
+      patchGroup(applyNestedSliderChange, 'resize', { width: value, height: Math.max(1, Math.round(value * (shape.height / shape.width))) })
     } else {
-      patchGroup(applyNestedSliderChange, 'resize', { height: value, width: Math.round(value * (shape.width / shape.height)) })
+      patchGroup(applyNestedSliderChange, 'resize', { height: value, width: Math.max(1, Math.round(value * (shape.width / shape.height))) })
     }
   }
 
@@ -37,14 +42,14 @@ export function ResizePanel({ editState, applyChange, applyNestedSliderChange, i
         {(['width', 'height'] as const).map((side) => (
           <div key={side}>
             <label htmlFor={`${id}-${side}`} className="text-xs text-zinc-500 mb-1 block">{side === 'width' ? 'Width' : 'Height'}</label>
-            <input
+            <NumberField
               id={`${id}-${side}`}
-              type="number"
-              min={0}
-              max={10000}
-              value={editState.resize[side] || ''}
+              min={1}
+              max={MAX_SIDE}
+              value={editState.resize[side] || null}
               placeholder={String(Math.round((side === 'width' ? shape?.width : shape?.height) ?? 0))}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => setSide(side, Number(e.target.value) || 0)}
+              onChange={(value) => setSide(side, value)}
+              onClear={() => setSide(side, 0)}
               className="w-full bg-zinc-800 px-2 py-1.5 rounded text-sm text-zinc-200"
             />
           </div>
