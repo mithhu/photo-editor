@@ -6,8 +6,9 @@ import { computeExportPlacement, type FitMode } from '../utils/exportGeometry'
 import { encodeExport, type ExportSettings } from '../utils/exportImage'
 import { downloadBlob } from '../utils/shareUtils'
 import { announce } from '../utils/announce'
-import { usePrepared } from '../utils/usePrepared'
+import { useFinishedPhoto } from '../hooks/useFinishedPhoto'
 import { Dialog, DialogHeader } from './Dialog'
+import { WaitNotice } from './WaitNotice'
 
 interface ExportPreset {
   id: string
@@ -60,6 +61,7 @@ function formatDimensions({ w, h }: Size): string {
 
 /** A finished file, or why it could not be made, for one set of choices */
 interface EncodedExport {
+  photo: RenderResult
   settings: ExportSettings
   blob: Blob | null
   error: string | null
@@ -71,13 +73,15 @@ function errorMessage(err: unknown): string {
 
 interface ExportDialogProps {
   renderFull: () => Promise<RenderResult>
+  /** Changes whenever the photo or its edits do */
+  photoVersion: object
   getOutputSize: () => OutputSize | null
   onClose: () => void
 }
 
-export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialogProps) {
-  // Edits cannot change while the dialog is open, so one render serves every choice.
-  const { value: rendered, error: renderError, retry } = usePrepared(renderFull)
+export function ExportDialog({ renderFull, photoVersion, getOutputSize, onClose }: ExportDialogProps) {
+  // One render serves every choice, until work that was still running changes the photo.
+  const { value: rendered, error: renderError, retry, waitingFor, stopWaiting } = useFinishedPhoto(renderFull, photoVersion)
   const [expectedSize] = useState<OutputSize | null>(getOutputSize)
   const [limits] = useState(getRenderLimits)
   const [format, setFormat] = useState<string>('png')
@@ -117,7 +121,7 @@ export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialo
     quality: hasQuality ? quality / 100 : undefined,
     watermark: watermark ? { text: watermarkText, position: watermarkPosition, opacity: watermarkOpacity } : null,
   }), [exportW, exportH, fitMode, mimeType, hasQuality, quality, watermark, watermarkText, watermarkPosition, watermarkOpacity])
-  const currentFile = encoded?.settings === settings ? encoded : null
+  const currentFile = encoded?.settings === settings && encoded.photo === rendered ? encoded : null
   const canDownload = !!rendered && !tooLarge && !saving
 
   // Encoding the real file is the only honest size estimate, and Download can then reuse it.
@@ -126,8 +130,8 @@ export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialo
     let current = true
     const timer = setTimeout(() => {
       encodeExport(rendered.canvas, settings)
-        .then((blob) => { if (current) setEncoded({ settings, blob, error: null }) })
-        .catch((err: unknown) => { if (current) setEncoded({ settings, blob: null, error: errorMessage(err) }) })
+        .then((blob) => { if (current) setEncoded({ photo: rendered, settings, blob, error: null }) })
+        .catch((err: unknown) => { if (current) setEncoded({ photo: rendered, settings, blob: null, error: errorMessage(err) }) })
     }, ESTIMATE_DELAY_MS)
     return () => {
       current = false
@@ -194,6 +198,7 @@ export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialo
   return (
     <Dialog label="Export" onClose={onClose}>
       <DialogHeader title="Export" onClose={onClose} />
+      <WaitNotice waitingFor={waitingFor} onSkip={stopWaiting} />
 
       <div className="px-5 pb-5 space-y-4">
         <div>

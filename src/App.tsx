@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useRef, useEffect, useCallback } from 'react'
+import { lazy, Suspense, useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
@@ -139,6 +139,7 @@ export default function App() {
 
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
+  const photoVersion = useMemo(() => ({ imageSrc, editState, faceKeypoints }), [imageSrc, editState, faceKeypoints])
   const faceToolsRecovery = useFaceToolsRecovery()
   const [showTour, setShowTour] = useState<boolean>(false)
 
@@ -511,6 +512,7 @@ export default function App() {
         {showShareModal && (
           <ShareModal
             renderFull={renderFull}
+            photoVersion={photoVersion}
             onClose={() => setShowShareModal(false)}
             onBeforeAfter={() => { setShowShareModal(false); setShowBeforeAfter(true) }}
           />
@@ -519,12 +521,14 @@ export default function App() {
           <BeforeAfterCard
             originalSrc={originalImageSrc}
             renderFull={renderFull}
+            photoVersion={photoVersion}
             onClose={() => setShowBeforeAfter(false)}
           />
         )}
         {showExportDialog && (
           <ExportDialog
             renderFull={renderFull}
+            photoVersion={photoVersion}
             getOutputSize={getOutputSize}
             onClose={() => setShowExportDialog(false)}
           />

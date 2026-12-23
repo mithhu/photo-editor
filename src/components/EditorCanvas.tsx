@@ -12,6 +12,7 @@ import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
+import { waitForPaint } from '../utils/usePrepared'
 import { useObjectRemoval } from './useObjectRemoval'
 import { RemovalStatus } from './RemovalStatus'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
@@ -84,6 +85,13 @@ interface LiveHeal {
 const VIEW_KEYS: ReadonlySet<string> = new Set(['zoom', 'panX', 'panY'])
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
+
+function untilLoaded(img: HTMLImageElement): Promise<void> {
+  return new Promise((resolve, reject) => {
+    img.addEventListener('load', () => resolve(), { once: true })
+    img.addEventListener('error', () => reject(new Error('The photo could not be opened')), { once: true })
+  })
+}
 
 let measuring: CanvasRenderingContext2D | null = null
 
@@ -228,6 +236,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   const beautyResultRef = useRef<FaceLayer[] | null>(null)
   const beautyRunIdRef = useRef<number>(0)
   const beautyJobRef = useRef<Promise<void> | null>(null)
+  const loadedSrcRef = useRef<string | null>(null)
 
   /** Preview position (0-1) → photo position (0-1) */
   const toSource = useCallback((p: CanvasPoint): CanvasPoint => {
@@ -368,6 +377,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   const handleImageLoad = useCallback(() => {
     const img = imageRef.current
     if (img) setImageDims({ w: img.naturalWidth, h: img.naturalHeight })
+    loadedSrcRef.current = imageSrc
     setLoadedSrc(imageSrc)
     setLoadCount((n) => n + 1)
     beautyResultRef.current = null
@@ -432,8 +442,14 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
   useImperativeHandle(handleRef, () => ({
     renderFull: async () => {
-      await beautyJobRef.current
       const img = imageRef.current
+      // After an AI tool, the picture element still holds the old photo for a moment
+      if (img && loadedSrcRef.current !== imageSrc) {
+        await untilLoaded(img)
+        // The face effects start once the page has been updated
+        await waitForPaint()
+      }
+      await beautyJobRef.current
       if (!img?.naturalWidth || !containerSize) throw new Error('The photo is still loading')
       return renderImage({ source: img, edits: editState, viewport: containerSize, beauty: beautyResultRef.current, faceKeypoints })
     },
@@ -466,7 +482,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
         ...(op === 'erase' ? { selectionMask: null, selectionSize: null } : {}),
       }))
     },
-  }), [editState, cropping, cropRatio, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange, removeSelection])
+  }), [imageSrc, editState, cropping, cropRatio, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange, removeSelection])
 
   /** Screen position → preview position (0-1) */
   const toCanvas = useCallback((at: CanvasPoint): CanvasPoint | null => {

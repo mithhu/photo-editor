@@ -11,14 +11,18 @@ import {
   supportsNativeShare,
 } from '../utils/shareUtils'
 import { announce } from '../utils/announce'
-import { describePrepareError, usePrepared } from '../utils/usePrepared'
+import { useFinishedPhoto } from '../hooks/useFinishedPhoto'
+import { describePrepareError } from '../utils/usePrepared'
 import { Dialog, DialogHeader } from './Dialog'
+import { WaitNotice } from './WaitNotice'
 
 type Layout = 'side-by-side' | 'top-bottom' | 'split-diagonal' | 'swipe-line'
 
 interface BeforeAfterCardProps {
   originalSrc: string
   renderFull: () => Promise<RenderResult>
+  /** Changes whenever the photo or its edits do */
+  photoVersion: object
   onClose: () => void
 }
 
@@ -337,7 +341,7 @@ interface Card {
   url: string
 }
 
-export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfterCardProps) {
+export function BeforeAfterCard({ originalSrc, renderFull, photoVersion, onClose }: BeforeAfterCardProps) {
   const [layout, setLayout] = useState<Layout>('side-by-side')
   const [card, setCard] = useState<Card | null>(null)
   const [status, setStatus] = useState<string | null>(null)
@@ -345,7 +349,7 @@ export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfte
   const hasNativeShare = supportsNativeShare()
 
   const preparePhotos = useCallback(() => prepareCardPhotos(originalSrc, renderFull), [originalSrc, renderFull])
-  const { value: photos, error: prepareError, retry } = usePrepared(preparePhotos)
+  const { value: photos, error: prepareError, retry, waitingFor, stopWaiting } = useFinishedPhoto(preparePhotos, photoVersion)
   const readyCard = card?.layout === layout ? card : null
 
   useEffect(() => {
@@ -412,6 +416,7 @@ export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfte
     <Dialog label="Before and after card" onClose={onClose} className="max-w-2xl flex flex-col">
       {/* Header */}
       <DialogHeader title="Before / After Card" onClose={onClose} className="pb-3 shrink-0" />
+      <WaitNotice waitingFor={waitingFor} onSkip={stopWaiting} />
 
       {/* Layout selector */}
       <div role="group" aria-label="Layout" className="px-5 pb-3 flex gap-2 shrink-0 flex-wrap">
@@ -454,7 +459,7 @@ export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfte
           />
         ) : (
           <div className="flex items-center justify-center h-48 text-zinc-500 text-sm">
-            {prepareError || error ? 'No preview' : 'Generating preview…'}
+            {prepareError || error ? 'No preview' : waitingFor ? 'The preview will appear here' : 'Generating preview…'}
           </div>
         )}
       </div>
