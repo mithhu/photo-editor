@@ -67,7 +67,8 @@ function buildSkinMask(
     oCtx.fill()
   }
 
-  const oData = softenAt(off, unit).getContext('2d')!.getImageData(0, 0, w, h).data
+  const softCtx = softenAt(off, unit).getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
+  const oData = softCtx.getImageData(0, 0, w, h).data
   for (let i = 0; i < w * h; i++) mask[i] = oData[i * 4 + 3] / 255
   return mask
 }

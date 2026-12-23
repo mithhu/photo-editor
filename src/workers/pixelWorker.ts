@@ -1,21 +1,19 @@
 /// <reference lib="webworker" />
 /**
  * Web Worker for heavy pixel processing that cannot run on the GPU.
- * Handles: Oil Paint (histogram-based), Glitch (random displacement), LUT 3D (trilinear).
+ * Handles: Oil Paint (histogram-based), Glitch (random displacement), LUTs.
  * All other effects have been moved to the WebGL pipeline.
  */
 
-declare const self: DedicatedWorkerGlobalScope
+import { applyLUT } from '../utils/lutApply'
+import type { ParsedLUT } from '../utils/lutParser'
 
-interface LUT3D {
-  data: number[]
-  size: number
-}
+declare const self: DedicatedWorkerGlobalScope
 
 interface WorkerParams {
   glitch?: number
   oilPaint?: number
-  lut?: LUT3D | null
+  lut?: ParsedLUT | null
   effectScale?: number
 }
 
@@ -28,41 +26,6 @@ interface WorkerMessage {
   params: WorkerParams
 }
 
-const clamp = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v))
-
-function applyLUT3D(d: Uint8ClampedArray, lut: LUT3D): void {
-  if (!lut || !lut.data) return
-  const size: number = lut.size
-  const lutData: number[] = lut.data
-  const sm1: number = size - 1
-
-  for (let i = 0; i < d.length; i += 4) {
-    const rIdx: number = (d[i] / 255) * sm1
-    const gIdx: number = (d[i + 1] / 255) * sm1
-    const bIdx: number = (d[i + 2] / 255) * sm1
-
-    const r0 = Math.floor(rIdx), r1 = Math.min(r0 + 1, sm1), rf = rIdx - r0
-    const g0 = Math.floor(gIdx), g1 = Math.min(g0 + 1, sm1), gf = gIdx - g0
-    const b0 = Math.floor(bIdx), b1 = Math.min(b0 + 1, sm1), bf = bIdx - b0
-
-    const idx = (ri: number, gi: number, bi: number): number => (bi * size * size + gi * size + ri) * 3
-    const i000 = idx(r0, g0, b0), i100 = idx(r1, g0, b0)
-    const i010 = idx(r0, g1, b0), i110 = idx(r1, g1, b0)
-    const i001 = idx(r0, g0, b1), i101 = idx(r1, g0, b1)
-    const i011 = idx(r0, g1, b1), i111 = idx(r1, g1, b1)
-
-    for (let c = 0; c < 3; c++) {
-      const c00: number = lutData[i000 + c] * (1 - rf) + lutData[i100 + c] * rf
-      const c10: number = lutData[i010 + c] * (1 - rf) + lutData[i110 + c] * rf
-      const c01: number = lutData[i001 + c] * (1 - rf) + lutData[i101 + c] * rf
-      const c11: number = lutData[i011 + c] * (1 - rf) + lutData[i111 + c] * rf
-      const c0: number = c00 * (1 - gf) + c10 * gf
-      const c1: number = c01 * (1 - gf) + c11 * gf
-      d[i + c] = clamp((c0 * (1 - bf) + c1 * bf) * 255)
-    }
-  }
-}
-
 self.onmessage = function (e: MessageEvent<WorkerMessage>) {
   const { type, id, data, width, height, params } = e.data
 
@@ -71,8 +34,8 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
     const { glitch, oilPaint, lut } = params
     const scale: number = params.effectScale || 1
 
-    // LUT 3D
-    if (lut) applyLUT3D(d, lut)
+    // LUT
+    if (lut) applyLUT(d, lut)
 
     // Glitch effect
     const glitchAmt: number = glitch || 0

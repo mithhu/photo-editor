@@ -1,13 +1,12 @@
 import type { ParsedLUT } from './lutParser'
 
 /**
- * Apply a parsed 3D LUT to ImageData using trilinear interpolation.
+ * Apply a parsed 3D LUT to RGBA pixels using trilinear interpolation.
  * For 1D LUTs, applies per-channel lookup.
  */
-export function applyLUT(imageData: ImageData, lut: ParsedLUT): void {
+export function applyLUT(d: Uint8ClampedArray, lut: ParsedLUT): void {
   if (!lut || !lut.data || !lut.size) return
 
-  const d = imageData.data
   const { size, type, data, domainMin, domainMax } = lut
 
   if (type === '1d') {
