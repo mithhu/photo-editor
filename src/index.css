@@ -1,5 +1,80 @@
 @import "tailwindcss";
 
+@theme {
+  /* Text only: the stock greys are too faint to read on our dark panels (WCAG asks for 4.5:1) */
+  --text-color-zinc-500: #9191a0;
+  --text-color-zinc-600: #9191a0;
+}
+
+/* One focus ring for everything, for keyboard users only. Unlayered, so it beats outline-none. */
+:focus-visible:not([tabindex="-1"]) {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 2px;
+}
+
+/* These rows clip whatever sticks out of them */
+.scrollbar-none > :focus-visible,
+.overflow-hidden > :focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@layer components {
+  @media (pointer: coarse) {
+    /* Finger-sized controls */
+    .touch-targets :where(button, select, input[type="text"], input[type="number"], input[type="color"], label:has(> input[type="checkbox"])) {
+      min-height: 40px;
+    }
+
+    .touch-targets :where(button, input[type="color"]) {
+      min-width: 36px;
+    }
+
+    /* Round swatches keep their shape and take taps from a little around them */
+    .touch-targets .dot {
+      min-width: 0;
+      min-height: 0;
+      position: relative;
+    }
+
+    .touch-targets .dot::after {
+      content: '';
+      position: absolute;
+      inset: -5px;
+    }
+  }
+}
+
+@layer base {
+  @media (pointer: coarse) {
+    /* A slider's track is thin; let it be grabbed from just above and below */
+    input[type="range"] {
+      box-sizing: content-box;
+      padding-block: 14px;
+      margin-block: -10px;
+      background-clip: content-box !important;
+      /* Rounds the visible track, not the padded box */
+      border-radius: 4px / 18px !important;
+    }
+  }
+}
+
+/* Room for the phone sheet, set by useKeepPhotoInView */
+.photo-stage {
+  translate: 0 var(--photo-lift, 0px);
+  scale: var(--photo-scale, 1);
+}
+
 body {
   margin: 0;
   min-height: 100dvh;
@@ -42,4 +117,18 @@ body {
 
 .safe-area-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-area-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.dialog-padding {
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+.dialog-corner {
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
 }
