@@ -166,8 +166,10 @@ export function replaceBackgroundBlur(
       out.height = height
       const ctx = out.getContext('2d')!
 
-      const pad = Math.ceil(blurAmount * 3) + 2
-      ctx.drawImage(blurCanvas(withRepeatedEdges(img, width, height, pad), blurAmount), -pad, -pad)
+      // Relative to the photo, so it looks as strong on a large one
+      const blur = blurAmount * Math.max(1, Math.max(width, height) / 1600)
+      const pad = Math.ceil(blur * 3) + 2
+      ctx.drawImage(blurCanvas(withRepeatedEdges(img, width, height, pad), blur), -pad, -pad)
       ctx.drawImage(fgCanvas, 0, 0)
       resolve(out.toDataURL('image/png'))
     }

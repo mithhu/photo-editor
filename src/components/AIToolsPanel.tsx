@@ -174,7 +174,7 @@ export function AIToolsPanel({ imageSrc, retouch = [], onImageReplace, getUnedit
       <div className="bg-zinc-900/80 rounded-xl p-4 border border-zinc-800">
         <h3 data-tour="ai" className="text-sm font-semibold text-zinc-300 mb-2">AI Tools</h3>
         <p className="text-[10px] text-zinc-500 mb-3">
-          AI features run entirely in your browser. First use downloads models (~10-50 MB).
+          AI features run entirely in your browser. First use downloads models (about 10 MB, or 90 MB for Remove Background).
         </p>
 
         <div className="space-y-3">
@@ -306,12 +306,12 @@ export function AIToolsPanel({ imageSrc, retouch = [], onImageReplace, getUnedit
               <div className="space-y-1">
                 <div className="flex justify-between text-xs">
                   <span className="text-zinc-400">Blur Amount</span>
-                  <span className="text-zinc-300">{blurAmount}px</span>
+                  <span className="text-zinc-300">{blurAmount}</span>
                 </div>
                 <input
                   type="range"
                   aria-label="Blur amount"
-                  aria-valuetext={`${blurAmount}px`}
+                  aria-valuetext={String(blurAmount)}
                   min={5}
                   max={50}
                   step={1}

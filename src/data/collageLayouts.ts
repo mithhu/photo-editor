@@ -159,9 +159,9 @@ export const COLLAGE_LAYOUTS: CollageLayout[] = [
     id: '3-vert',
     name: '3 Strips',
     cells: [
-      { x: 0, y: 0, w: 1 / 3, h: 1 },
-      { x: 1 / 3, y: 0, w: 1 / 3, h: 1 },
-      { x: 2 / 3, y: 0, w: 1 / 3, h: 1 },
+      { x: 0, y: 0, w: 1 / 4, h: 1 },
+      { x: 1 / 4, y: 0, w: 1 / 2, h: 1 },
+      { x: 3 / 4, y: 0, w: 1 / 4, h: 1 },
     ],
   },
   {
