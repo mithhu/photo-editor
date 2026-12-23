@@ -10,8 +10,9 @@ import {
   shareNative,
   supportsNativeShare,
 } from '../utils/shareUtils'
-import { useDialogKeys } from '../utils/useDialogKeys'
+import { announce } from '../utils/announce'
 import { describePrepareError, usePrepared } from '../utils/usePrepared'
+import { Dialog, DialogHeader } from './Dialog'
 
 type Layout = 'side-by-side' | 'top-bottom' | 'split-diagonal' | 'swipe-line'
 
@@ -372,10 +373,9 @@ export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfte
     }
   }, [layout, photos])
 
-  useDialogKeys(onClose)
-
   const showStatus = (message: string): void => {
     setStatus(message)
+    announce(message)
     setTimeout(() => setStatus(null), 2000)
   }
 
@@ -409,118 +409,105 @@ export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfte
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-      onClick={(e: React.MouseEvent<HTMLDivElement>) => {
-        if (e.target === e.currentTarget) onClose()
-      }}
-    >
-      <div className="bg-zinc-900 border border-zinc-700 rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[90vh]">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
-          <h2 className="text-lg font-semibold text-zinc-100">Before / After Card</h2>
+    <Dialog label="Before and after card" onClose={onClose} className="max-w-2xl flex flex-col">
+      {/* Header */}
+      <DialogHeader title="Before / After Card" onClose={onClose} className="pb-3 shrink-0" />
+
+      {/* Layout selector */}
+      <div role="group" aria-label="Layout" className="px-5 pb-3 flex gap-2 shrink-0 flex-wrap">
+        {LAYOUTS.map((l) => (
           <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-zinc-200 transition-colors text-xl leading-none"
+            key={l.id}
+            onClick={() => { setLayout(l.id); setError(null) }}
+            aria-pressed={layout === l.id}
+            aria-label={l.label}
+            className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              layout === l.id
+                ? 'bg-purple-600 text-white'
+                : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+            }`}
           >
-            &times;
+            {l.icon}
+            <span className="hidden sm:inline">{l.label}</span>
           </button>
-        </div>
+        ))}
+      </div>
 
-        {/* Layout selector */}
-        <div className="px-5 pb-3 flex gap-2 shrink-0 flex-wrap">
-          {LAYOUTS.map((l) => (
-            <button
-              key={l.id}
-              onClick={() => { setLayout(l.id); setError(null) }}
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                layout === l.id
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-              }`}
-            >
-              {l.icon}
-              <span className="hidden sm:inline">{l.label}</span>
-            </button>
-          ))}
-        </div>
-
-        {/* Error */}
-        {(prepareError || error) && (
-          <div role="alert" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm shrink-0">
-            {prepareError || error}
-            {prepareError && (
-              <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
-            )}
-          </div>
-        )}
-
-        {/* Preview */}
-        <div className="px-5 pb-4 flex-1 min-h-0 flex items-center justify-center overflow-auto">
-          {readyCard ? (
-            <img
-              src={readyCard.url}
-              alt={`Before/After ${layout}`}
-              className="max-w-full max-h-[50vh] rounded-lg border border-zinc-700/50 object-contain"
-              draggable={false}
-            />
-          ) : (
-            <div className="flex items-center justify-center h-48 text-zinc-500 text-sm">
-              {prepareError || error ? 'No preview' : 'Generating preview…'}
-            </div>
+      {/* Error */}
+      {(prepareError || error) && (
+        <div role="alert" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm shrink-0">
+          {prepareError || error}
+          {prepareError && (
+            <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
           )}
         </div>
+      )}
 
-        {/* Status toast */}
-        {status && (
-          <div className="mx-5 mb-2 px-3 py-2 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400 text-sm text-center shrink-0">
-            {status}
+      {/* Preview */}
+      <div className="px-5 pb-4 flex-1 min-h-0 flex items-center justify-center overflow-auto">
+        {readyCard ? (
+          <img
+            src={readyCard.url}
+            alt={`Your photo before and after editing, ${LAYOUTS.find((l) => l.id === layout)?.label} layout`}
+            className="max-w-full max-h-[50vh] rounded-lg border border-zinc-700/50 object-contain"
+            draggable={false}
+          />
+        ) : (
+          <div className="flex items-center justify-center h-48 text-zinc-500 text-sm">
+            {prepareError || error ? 'No preview' : 'Generating preview…'}
           </div>
         )}
+      </div>
 
-        {/* Actions */}
-        <div className="px-5 pb-5 flex gap-3 shrink-0">
-          <button
-            onClick={handleDownload}
-            disabled={!readyCard}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Download
-          </button>
+      {/* Status toast */}
+      {status && (
+        <div className="mx-5 mb-2 px-3 py-2 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400 text-sm text-center shrink-0">
+          {status}
+        </div>
+      )}
 
+      {/* Actions */}
+      <div className="px-5 pb-5 flex gap-3 shrink-0">
+        <button
+          onClick={handleDownload}
+          disabled={!readyCard}
+          className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          Download
+        </button>
+
+        <button
+          onClick={handleCopy}
+          disabled={!readyCard}
+          className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+            <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+          </svg>
+          Copy
+        </button>
+
+        {hasNativeShare && (
           <button
-            onClick={handleCopy}
+            onClick={handleShare}
             disabled={!readyCard}
             className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-              <path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
+              <path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8" />
+              <polyline points="16 6 12 2 8 6" />
+              <line x1="12" y1="2" x2="12" y2="15" />
             </svg>
-            Copy
+            Share
           </button>
-
-          {hasNativeShare && (
-            <button
-              onClick={handleShare}
-              disabled={!readyCard}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8" />
-                <polyline points="16 6 12 2 8 6" />
-                <line x1="12" y1="2" x2="12" y2="15" />
-              </svg>
-              Share
-            </button>
-          )}
-        </div>
+        )}
       </div>
-    </div>
+    </Dialog>
   )
 }
