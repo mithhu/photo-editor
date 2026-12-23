@@ -1,7 +1,7 @@
 /**
  * Multi-pass WebGL rendering pipeline.
  *
- * Pass 1 — Per-pixel color: base adjustments, filter ops, HSL, curves,
+ * Pass 1 — Per-pixel color: tone, base adjustments, filter ops, HSL, curves,
  *   color grading, split tone, film emulation, selective color, posterize,
  *   solarize, channel mixer, gradient map, chromatic aberration.
  * Pass 2 — Convolution: sharpen (unsharp mask) and emboss.
@@ -12,13 +12,16 @@
  * Falls back silently if WebGL is unavailable.
  */
 
+import type { Tone } from '../render/toneMath'
 import { buildCurveLUT } from './curvesUtils'
+import { measureLocalBrightness } from './localBrightness'
 import type {
   CurvePoints,
   ColorGradeZone,
   SplitTone,
   SelectiveColor,
   ChannelMixer,
+  ChannelMixerChannel,
   GradientMap,
   Grain,
   TiltShift,
@@ -43,6 +46,11 @@ varying vec2 v_uv;
 uniform sampler2D u_image;
 uniform vec2 u_resolution;
 
+// Tone, see toneMath.ts
+uniform float u_exposureGain;
+uniform float u_highlights;
+uniform float u_shadows;
+
 // Basic adjustments
 uniform float u_brightness;
 uniform float u_contrast;
@@ -51,17 +59,19 @@ uniform float u_warmth;
 uniform float u_tint;
 uniform float u_vibrance;
 uniform float u_clarity;
+uniform sampler2D u_localBrightness; // average brightness of the surroundings
 uniform float u_dehaze;
 
 // Filter preset ops (up to 6)
 uniform int u_filterCount;
-uniform int u_filterTypes[6];   // 0=brightness,1=contrast,2=saturate,3=sepia,4=grayscale,5=hue-rotate
+uniform int u_filterTypes[6];   // 0=brightness,1=contrast,2=saturate,3=sepia,4=grayscale,5=hue-rotate,6=warmth
 uniform float u_filterValues[6];
 
 // HSL (8 color ranges × 3 channels = 24 floats)
 uniform float u_hslH[8];
 uniform float u_hslS[8];
 uniform float u_hslL[8];
+uniform bool u_hasHsl;
 
 // Curves — baked into a 256×4 lookup texture (RGBA = RGB curve, A = master)
 uniform sampler2D u_curvesLUT;
@@ -168,17 +178,71 @@ vec3 applyHueRotate(vec3 c, float deg) {
   return clamp(m * c, 0.0, 1.0);
 }
 
-// HSL color range indices: 0=red,1=orange,2=yellow,3=green,4=cyan,5=blue,6=purple,7=magenta
-int getHueRange(float h) {
-  float hd = h * 360.0;
-  if (hd < 15.0 || hd >= 345.0) return 0;  // red
-  if (hd < 45.0) return 1;   // orange
-  if (hd < 75.0) return 2;   // yellow
-  if (hd < 165.0) return 3;  // green
-  if (hd < 195.0) return 4;  // cyan
-  if (hd < 255.0) return 5;  // blue
-  if (hd < 285.0) return 6;  // purple
-  return 7;                    // magenta
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+/** Between luma and the strongest channel: a vivid red or blue is not a shadow, however low its luma */
+float toneOf(vec3 c) {
+  return 0.5 * (dot(c, LUMA) + max(c.r, max(c.g, c.b)));
+}
+
+/** Change brightness only: hue stays, and a colour that would clip moves towards white. */
+vec3 withTone(vec3 c, float from, float to) {
+  if (from < 0.0005) return c;
+  vec3 o = c * (to / from);
+  float mx = max(o.r, max(o.g, o.b));
+  if (mx > 1.0 && mx > to) o = mix(vec3(to), o, clamp((1.0 - to) / (mx - to), 0.0, 1.0));
+  return o;
+}
+
+vec3 applyTone(vec3 c) {
+  if (u_exposureGain != 1.0) {
+    float mx = max(c.r, max(c.g, c.b));
+    float bend = u_exposureGain > 1.0 ? pow(1.0 + (pow(u_exposureGain, 4.0) - 1.0) * pow(mx, 4.0), 0.25) : 1.0;
+    c *= u_exposureGain / bend;
+  }
+  if (u_highlights != 0.0 || u_shadows != 0.0) {
+    float y = toneOf(c);
+    float n = 1.0 - y;
+    float dark = y * n * n * n * (u_shadows > 0.0 ? 2.0 : 0.9);
+    float bright = y * y * y * (u_highlights > 0.0 ? n * 0.9 : (1.0 - 0.85 * y) * 0.7);
+    c = withTone(c, y, y + u_shadows * dark + u_highlights * bright);
+  }
+  return c;
+}
+
+/** Warmth and tint fade out in black, which has no colour to shift */
+vec3 whiteBalance(vec3 c, float warmth, float tint) {
+  vec3 shift = vec3(warmth, tint, -warmth) * 0.117;
+  return c + shift * smoothstep(0.0, 0.25, dot(c, LUMA));
+}
+
+float hslCentre(int i) {
+  if (i == 0) return 0.0;    // red
+  if (i == 1) return 30.0;   // orange
+  if (i == 2) return 60.0;   // yellow
+  if (i == 3) return 120.0;  // green
+  if (i == 4) return 180.0;  // cyan
+  if (i == 5) return 240.0;  // blue
+  if (i == 6) return 280.0;  // purple
+  if (i == 7) return 320.0;  // magenta
+  return 360.0;              // red again
+}
+
+/** HSL sliders for a hue: each band fades into its neighbours, so skies and skin don't break into patches */
+vec3 hslAdjustment(float hue) {
+  float deg = hue * 360.0;
+  vec3 adj = vec3(0.0);
+  for (int i = 0; i < 9; i++) {
+    float centre = hslCentre(i);
+    float before = i == 0 ? -1.0 : hslCentre(i - 1);
+    float after = i == 8 ? 361.0 : hslCentre(i + 1);
+    float w = deg < centre ? (deg - before) / (centre - before) : (after - deg) / (after - centre);
+    if (w <= 0.0) continue;
+    for (int j = 0; j < 8; j++) {
+      if (j == i || (i == 8 && j == 0)) adj += w * vec3(u_hslH[j], u_hslS[j], u_hslL[j]);
+    }
+  }
+  return adj;
 }
 
 // Film emulations — each as a GLSL function encoded by ID
@@ -494,27 +558,33 @@ void main() {
     c = texture2D(u_image, uv).rgb;
   }
 
+  // Clarity: more (or less) difference from the surroundings, in the midtones
+  if (u_clarity != 0.0) {
+    float y = toneOf(c);
+    float diff = dot(c, LUMA) - texture2D(u_localBrightness, v_uv).r;
+    // Large differences are edges, which would get a glow
+    diff /= 1.0 + 8.0 * abs(diff);
+    float mid = 4.0 * y * (1.0 - y);
+    c = withTone(c, y, clamp(y + u_clarity * (u_clarity > 0.0 ? 1.4 : 0.9) * mid * diff, 0.0, 1.0));
+  }
+
+  c = applyTone(c);
+
   // Base adjustments
   c *= u_brightness;
   c = (c - 0.5) * u_contrast + 0.5;
   float gray = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(gray), c, u_saturation);
 
-  if (u_warmth != 0.0) { c.r += u_warmth * 0.117; c.b -= u_warmth * 0.117; }
-  if (u_tint != 0.0) { c.g += u_tint * 0.117; }
+  if (u_warmth != 0.0 || u_tint != 0.0) c = whiteBalance(c, u_warmth, u_tint);
 
+  // Vibrance: like saturation, but strongest on dull colours
   if (u_vibrance != 0.0) {
     float mx = max(c.r, max(c.g, c.b));
-    float avg = (c.r + c.g + c.b) / 3.0;
-    float amt = (mx - avg) / max(mx, 0.001) * (-u_vibrance * 2.0);
-    c += (vec3(mx) - c) * amt;
-  }
-
-  if (u_clarity != 0.0) {
-    float lum = dot(c, vec3(0.299, 0.587, 0.114));
-    float midW = 1.0 - abs(lum - 0.5) * 2.0;
-    float boost = u_clarity * midW * 0.157;
-    c += boost * sign(c - lum) * 0.5;
+    float mn = min(c.r, min(c.g, c.b));
+    float sat = clamp((mx - mn) / max(mx, 0.001), 0.0, 1.0);
+    float amount = u_vibrance > 0.0 ? 1.2 * (1.0 - sat) : 1.0 - 0.6 * sat;
+    c = mix(vec3(dot(c, LUMA)), c, 1.0 + u_vibrance * amount);
   }
 
   if (u_dehaze != 0.0) {
@@ -533,35 +603,37 @@ void main() {
     else if (t == 3) c = applySepia(c, v);
     else if (t == 4) c = applyGrayscale(c, v);
     else if (t == 5) c = applyHueRotate(c, v);
+    else if (t == 6) c = whiteBalance(c, v, 0.0);
   }
 
   // HSL adjustments
-  {
-    vec3 hsl = rgb2hsl(clamp(c, 0.0, 1.0));
-    int range = getHueRange(hsl.x);
-    float hAdj = 0.0, sAdj = 0.0, lAdj = 0.0;
-    for (int i = 0; i < 8; i++) {
-      if (i == range) {
-        hAdj = u_hslH[i]; sAdj = u_hslS[i]; lAdj = u_hslL[i];
-      }
-    }
-    if (hAdj != 0.0 || sAdj != 0.0 || lAdj != 0.0) {
-      hsl.x = fract(hsl.x + hAdj / 360.0);
-      hsl.y = clamp(hsl.y + sAdj / 100.0, 0.0, 1.0);
-      hsl.z = clamp(hsl.z + lAdj / 100.0, 0.0, 1.0);
-      c = hsl2rgb(hsl);
-    }
+  if (u_hasHsl) {
+    vec3 o = clamp(c, 0.0, 1.0);
+    vec3 hsl = rgb2hsl(o);
+    vec3 adj = hslAdjustment(hsl.x);
+    // Greys have no hue of their own, so they stay as they are
+    float chroma = max(o.r, max(o.g, o.b)) - min(o.r, min(o.g, o.b));
+    float colourful = smoothstep(0.02, 0.2, chroma);
+    hsl.x = fract(hsl.x + adj.x * 30.0 / 360.0);
+    hsl.y = clamp(hsl.y * (1.0 + adj.y), 0.0, 1.0);
+    float l = adj.z * colourful;
+    hsl.z += l > 0.0 ? (1.0 - hsl.z) * l * 0.5 : hsl.z * l * 0.6;
+    if (adj != vec3(0.0)) c = hsl2rgb(hsl);
   }
 
   // Curves LUT
   if (u_hasCurves) {
-    c = clamp(c, 0.0, 1.0);
-    float masterR = texture2D(u_curvesLUT, vec2(c.r, 0.875)).r;
-    float masterG = texture2D(u_curvesLUT, vec2(c.g, 0.875)).r;
-    float masterB = texture2D(u_curvesLUT, vec2(c.b, 0.875)).r;
-    c.r = texture2D(u_curvesLUT, vec2(masterR, 0.125)).r;
-    c.g = texture2D(u_curvesLUT, vec2(masterG, 0.375)).g;
-    c.b = texture2D(u_curvesLUT, vec2(masterB, 0.625)).b;
+    // Value 0 is the centre of the first of 256 texels, 1 the centre of the last
+    vec3 at = (clamp(c, 0.0, 1.0) * 255.0 + 0.5) / 256.0;
+    vec3 master = vec3(
+      texture2D(u_curvesLUT, vec2(at.r, 0.875)).r,
+      texture2D(u_curvesLUT, vec2(at.g, 0.875)).r,
+      texture2D(u_curvesLUT, vec2(at.b, 0.875)).r
+    );
+    at = (master * 255.0 + 0.5) / 256.0;
+    c.r = texture2D(u_curvesLUT, vec2(at.r, 0.125)).r;
+    c.g = texture2D(u_curvesLUT, vec2(at.g, 0.375)).g;
+    c.b = texture2D(u_curvesLUT, vec2(at.b, 0.625)).b;
   }
 
   // Color grading
@@ -577,14 +649,15 @@ void main() {
   // Split toning
   if (u_stShadowSat > 0.0 || u_stHighlightSat > 0.0) {
     float lum = dot(clamp(c, 0.0, 1.0), vec3(0.299, 0.587, 0.114));
-    float balance = u_stBalance * 0.5;
-    if (u_stShadowSat > 0.0 && lum < 0.5 + balance) {
-      float w = (0.5 + balance - lum) / (0.5 + balance);
+    // Where shadows end and highlights begin. A positive balance gives highlights more room.
+    float pivot = 0.5 - u_stBalance * 0.5;
+    if (u_stShadowSat > 0.0 && lum < pivot) {
+      float w = (pivot - lum) / pivot;
       vec3 toneColor = hsl2rgb(vec3(u_stShadowHue, 1.0, 0.5));
       c = mix(c, toneColor * lum * 2.0, u_stShadowSat * w * 0.3);
     }
-    if (u_stHighlightSat > 0.0 && lum > 0.5 - balance) {
-      float w = (lum - 0.5 + balance) / (0.5 + balance);
+    if (u_stHighlightSat > 0.0 && lum > pivot) {
+      float w = (lum - pivot) / (1.0 - pivot);
       vec3 toneColor = hsl2rgb(vec3(u_stHighlightHue, 1.0, 0.5));
       c = mix(c, toneColor + (1.0 - toneColor) * (lum * 2.0 - 1.0), u_stHighlightSat * w * 0.3);
     }
@@ -599,7 +672,7 @@ void main() {
     if (diff > 180.0) diff = 360.0 - diff;
     if (diff > u_selectiveRange) {
       float g3 = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      float desatAmt = clamp((diff - u_selectiveRange) / u_selectiveRange, 0.0, 1.0);
+      float desatAmt = clamp((diff - u_selectiveRange) / min(u_selectiveRange, 30.0), 0.0, 1.0);
       c = mix(c, vec3(g3), desatAmt);
     }
   }
@@ -617,16 +690,18 @@ void main() {
 
   // Posterize
   if (u_posterize > 1.5) {
-    float levels = u_posterize;
-    c = floor(c * levels + 0.5) / levels;
+    float steps = u_posterize - 1.0;
+    c = floor(clamp(c, 0.0, 1.0) * steps + 0.5) / steps;
   }
 
-  // Solarize
+  // Solarize: tones above the threshold run back down towards black. At the far end the
+  // threshold is 0 and the photo is a full negative.
   if (u_solarize > 0.0) {
-    float threshold = u_solarize / 255.0;
-    c.r = c.r < threshold ? 1.0 - c.r : c.r;
-    c.g = c.g < threshold ? 1.0 - c.g : c.g;
-    c.b = c.b < threshold ? 1.0 - c.b : c.b;
+    float t = 1.0 - u_solarize / 255.0;
+    c = clamp(c, 0.0, 1.0);
+    vec3 below = c * max(1.0, (1.0 - t) / max(t, 0.001));
+    vec3 above = max(2.0 * t, 1.0) - c;
+    c = mix(below, above, step(vec3(t), c));
   }
 
   // Gradient map
@@ -745,7 +820,6 @@ uniform float u_vignette;
 // Grain
 uniform float u_grainAmount;
 uniform float u_grainSize;
-uniform float u_time;
 
 // Film grain
 uniform float u_filmGrainAmount;
@@ -763,13 +837,14 @@ void main() {
 
   if (u_tsBlur > 0.0) {
     vec3 blurred = texture2D(u_blurred, v_uv).rgb;
+    float y = 1.0 - v_uv.y; // position counts from the top
     float dist;
     if (u_tsMode == 1) { // radial
       float dx = v_uv.x - 0.5;
-      float dy = v_uv.y - u_tsPosition;
+      float dy = y - u_tsPosition;
       dist = sqrt(dx*dx + dy*dy) * 2.0;
     } else { // linear
-      dist = abs(v_uv.y - u_tsPosition);
+      dist = abs(y - u_tsPosition);
     }
     float halfSize = u_tsSize * 0.5;
     float t = clamp((dist - halfSize) / max(halfSize, 0.001), 0.0, 1.0);
@@ -784,14 +859,14 @@ void main() {
     float intensity = u_grainAmount / 100.0 * 80.0 / 255.0;
     float blockSize = max(1.0, u_grainSize);
     vec2 blockCoord = floor(v_uv * u_resolution / blockSize);
-    float noise = (hash(blockCoord + u_time) - 0.5) * intensity;
+    float noise = (hash(blockCoord) - 0.5) * intensity;
     c += noise;
   }
 
   // Film grain
   if (u_filmGrainAmount > 0.0) {
     float strength = u_filmGrainAmount * 40.0 / 255.0;
-    float noise = (hash(floor(v_uv * u_resolution / u_filmGrainSize) + u_time * 1.7) - 0.5) * strength;
+    float noise = (hash(floor(v_uv * u_resolution / u_filmGrainSize) + 17.0) - 0.5) * strength;
     c += noise;
   }
 
@@ -818,6 +893,7 @@ let _fbos: (WebGLFramebuffer | null)[] = []
 // 0-1: ping-pong for colour passes. 2-3: blur only, so blurring never overwrites the sharp image.
 let _fboTextures: (WebGLTexture | null)[] = []
 let _curvesTexture: WebGLTexture | null = null
+let _localBrightnessTexture: WebGLTexture | null = null
 let _quadBuf: WebGLBuffer | null = null
 let _lastW: number = 0, _lastH: number = 0
 
@@ -937,9 +1013,11 @@ export function initWebGL(): boolean {
 
     _sourceTexture = setupTexture(_gl)
     _curvesTexture = setupTexture(_gl)
+    _localBrightnessTexture = setupTexture(_gl)
 
     const colorNames: string[] = [
       'u_image', 'u_resolution',
+      'u_exposureGain', 'u_highlights', 'u_shadows', 'u_localBrightness', 'u_hasHsl',
       'u_brightness', 'u_contrast', 'u_saturation', 'u_warmth', 'u_tint',
       'u_vibrance', 'u_clarity', 'u_dehaze',
       'u_filterCount', 'u_caShift',
@@ -963,7 +1041,7 @@ export function initWebGL(): boolean {
       'u_sharp', 'u_blurred', 'u_resolution',
       'u_tsMode', 'u_tsPosition', 'u_tsSize', 'u_tsBlur',
       'u_vignette',
-      'u_grainAmount', 'u_grainSize', 'u_time',
+      'u_grainAmount', 'u_grainSize',
       'u_filmGrainAmount', 'u_filmGrainSize',
     ])
 
@@ -1026,7 +1104,7 @@ const FILM_ID_MAP: Record<string, number> = {
 }
 
 // Filter type name to int
-const FILTER_TYPE_MAP: Record<string, number> = { brightness: 0, contrast: 1, saturate: 2, sepia: 3, grayscale: 4, 'hue-rotate': 5 }
+const FILTER_TYPE_MAP: Record<string, number> = { brightness: 0, contrast: 1, saturate: 2, sepia: 3, grayscale: 4, 'hue-rotate': 5, warmth: 6 }
 
 // ─── Render params interface ─────────────────────────────────────────
 
@@ -1036,6 +1114,7 @@ interface FilterOp {
 }
 
 export interface WebGLRenderParams {
+  tone?: Tone
   brightness?: number
   contrast?: number
   saturation?: number
@@ -1118,6 +1197,7 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
 
   // ── Pass 1: Color ──────────────────────────────────────────────────
   const {
+    tone,
     brightness = 1, contrast = 1, saturation = 1, warmth = 0, tint = 0,
     vibrance = 0, clarity = 0, dehaze = 0,
     filterOps, hsl, curves, colorGrade, splitTone, selectiveColor,
@@ -1132,6 +1212,9 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
   renderPass('color', (u) => {
     gl.uniform1i(u['u_image'], 0)
     gl.uniform2f(u['u_resolution'], w, h)
+    gl.uniform1f(u['u_exposureGain'], tone?.gain ?? 1)
+    gl.uniform1f(u['u_highlights'], tone?.highlights ?? 0)
+    gl.uniform1f(u['u_shadows'], tone?.shadows ?? 0)
     gl.uniform1f(u['u_brightness'], brightness)
     gl.uniform1f(u['u_contrast'], contrast)
     gl.uniform1f(u['u_saturation'], saturation)
@@ -1151,6 +1234,7 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     }
 
     const hslRanges: string[] = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'magenta']
+    gl.uniform1i(u['u_hasHsl'], hsl && Object.values(hsl).some((ch) => ch.h || ch.s || ch.l) ? 1 : 0)
     for (let i = 0; i < 8; i++) {
       const ch: HSLChannel = hsl?.[hslRanges[i]] || { h: 0, s: 0, l: 0 }
       gl.uniform1f(u[`u_hslH[${i}]`], ch.h)
@@ -1162,14 +1246,21 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
       pts.length > 2 || (pts.length === 2 && (pts[0][0] !== 0 || pts[0][1] !== 0 || pts[1][0] !== 1 || pts[1][1] !== 1))
     ))
     gl.uniform1i(u['u_hasCurves'], hasCurves ? 1 : 0)
-    if (hasCurves) {
-      // Uploading binds the curve texture, which must not take the photo's place on unit 0
-      gl.activeTexture(gl.TEXTURE1)
-      uploadCurvesLUT(gl, curves!)
-      gl.bindTexture(gl.TEXTURE_2D, _curvesTexture)
-      gl.uniform1i(u['u_curvesLUT'], 1)
-      gl.activeTexture(gl.TEXTURE0)
+    // Units 1 and 2 are bound even when unused: the last pass of the previous render leaves
+    // the texture we are about to draw into on unit 1, and reading that is a GL error.
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, _curvesTexture)
+    if (hasCurves) uploadCurvesLUT(gl, curves!)
+    gl.uniform1i(u['u_curvesLUT'], 1)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, _localBrightnessTexture)
+    if (clarity !== 0) {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, measureLocalBrightness(sourceCanvas))
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     }
+    gl.uniform1i(u['u_localBrightness'], 2)
+    gl.activeTexture(gl.TEXTURE0)
 
     const cg = colorGrade || { shadows: { r: 0, g: 0, b: 0 }, midtones: { r: 0, g: 0, b: 0 }, highlights: { r: 0, g: 0, b: 0 } }
     gl.uniform3f(u['u_cgShadows'], cg.shadows?.r || 0, cg.shadows?.g || 0, cg.shadows?.b || 0)
@@ -1199,10 +1290,11 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
       cm.red?.r !== 100 || cm.green?.g !== 100 || cm.blue?.b !== 100))
     gl.uniform1i(u['u_hasChannelMixer'], hasCM ? 1 : 0)
     if (hasCM && cm) {
+      const part = (row: keyof ChannelMixer, from: keyof ChannelMixerChannel): number => (cm[row]?.[from] ?? (row[0] === from ? 100 : 0)) / 100
       gl.uniformMatrix3fv(u['u_channelMixer'], false, [
-        (cm.red?.r || 100) / 100, (cm.green?.r || 0) / 100, (cm.blue?.r || 0) / 100,
-        (cm.red?.g || 0) / 100, (cm.green?.g || 100) / 100, (cm.blue?.g || 0) / 100,
-        (cm.red?.b || 0) / 100, (cm.green?.b || 0) / 100, (cm.blue?.b || 100) / 100,
+        part('red', 'r'), part('green', 'r'), part('blue', 'r'),
+        part('red', 'g'), part('green', 'g'), part('blue', 'g'),
+        part('red', 'b'), part('green', 'b'), part('blue', 'b'),
       ])
     } else {
       gl.uniformMatrix3fv(u['u_channelMixer'], false, [1, 0, 0, 0, 1, 0, 0, 0, 1])
@@ -1276,7 +1368,6 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1f(u['u_vignette'], vignette)
     gl.uniform1f(u['u_grainAmount'], grain?.amount || 0)
     gl.uniform1f(u['u_grainSize'], (grain?.size || 1) * effectScale)
-    gl.uniform1f(u['u_time'], (performance.now() % 10000) / 10000)
     gl.uniform1f(u['u_filmGrainAmount'], filmGrain)
     gl.uniform1f(u['u_filmGrainSize'], Math.max(1, effectScale))
 
@@ -1299,7 +1390,6 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1f(u['u_vignette'], 0.0)
     gl.uniform1f(u['u_grainAmount'], 0.0)
     gl.uniform1f(u['u_grainSize'], 1.0)
-    gl.uniform1f(u['u_time'], 0.0)
     gl.uniform1f(u['u_filmGrainAmount'], 0.0)
     gl.uniform1f(u['u_filmGrainSize'], 1.0)
     drawQuad(gl)

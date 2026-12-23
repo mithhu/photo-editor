@@ -12,6 +12,7 @@ import { getRenderLimits } from './limits'
 import { processPixels } from './pixelWorkerClient'
 import { getRetouchedSource, sourceSize, type PhotoSource } from './retouch'
 import { drawOverlays, drawPostEffects, type StageContext } from './stages'
+import { toneFromSliders } from './toneMath'
 
 export interface RenderInput {
   /** The original photo. Retouching is applied by the renderer. */
@@ -49,9 +50,8 @@ function hasColorWork(e: EditState, filterOps: unknown[]): boolean {
   const curvesChanged = !!e.curves && Object.values(e.curves).some((pts) =>
     pts.length > 2 || (pts.length === 2 && (pts[0][0] !== 0 || pts[0][1] !== 0 || pts[1][0] !== 1 || pts[1][1] !== 1)))
   return filterOps.length > 0
-    || e.brightness * e.exposure * e.shadows !== 1
-    || e.contrast * (2 - e.highlights) !== 1
-    || e.saturation !== 1
+    || e.brightness !== 1 || e.contrast !== 1 || e.saturation !== 1
+    || e.exposure !== 1 || e.highlights !== 1 || e.shadows !== 1
     || e.warmth !== 0 || e.tint !== 0 || e.vibrance !== 0 || e.clarity !== 0 || e.dehaze !== 0
     || e.vignette > 0 || e.filmGrain > 0 || !!e.filmEmulation
     || e.chromaticAberration > 0 || e.sharpen > 0 || e.emboss > 0 || e.posterize >= 2 || e.solarize > 0
@@ -108,8 +108,9 @@ export function renderBase(
   if (!hasColorWork(edits, filterOps)) return
 
   const graded = renderWithWebGL(canvas, {
-    brightness: edits.brightness * edits.exposure * edits.shadows,
-    contrast: edits.contrast * (2 - edits.highlights),
+    tone: toneFromSliders(edits),
+    brightness: edits.brightness,
+    contrast: edits.contrast,
     saturation: edits.saturation,
     warmth: edits.warmth,
     tint: edits.tint,
