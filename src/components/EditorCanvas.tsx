@@ -8,6 +8,8 @@ import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, h
 import { invert, transformPoint, type OutputSize, type Size } from '../render/layout'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
+import { useObjectRemoval } from './useObjectRemoval'
+import { RemovalStatus } from './RemovalStatus'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
 import type {
   EditState,
@@ -15,7 +17,7 @@ import type {
   FaceKeypoint,
   BrushStroke,
   HealOp,
-  SelectionOp,
+  SelectionCommand,
 } from '../types'
 
 /** What the rest of the app can ask of the open photo. */
@@ -24,7 +26,7 @@ export interface EditorCanvasHandle {
   renderFull: () => Promise<RenderResult>
   getOutputSize: () => OutputSize | null
   /** Apply an edit to the current wand selection */
-  editSelection: (op: SelectionOp) => void
+  editSelection: (op: SelectionCommand) => void
 }
 
 interface EditorCanvasProps {
@@ -35,6 +37,8 @@ interface EditorCanvasProps {
   editState: EditState
   canvasRef: React.RefObject<HTMLCanvasElement | null>
   faceKeypoints?: FaceKeypoint[] | null
+  /** Goes down when the user undoes something */
+  historyIndex: number
   onZoomPanChange: ((val: { zoom: number; panX: number; panY: number }) => void) | null
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null
   onBeautyProcessingChange?: ((processing: boolean) => void) | null
@@ -115,7 +119,7 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
   )
 }
 
-export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewportRef, faceKeypoints, onZoomPanChange, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
+export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewportRef, faceKeypoints, historyIndex, onZoomPanChange, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
   const imageRef = useRef<HTMLImageElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [isDrawing, setIsDrawing] = useState<boolean>(false)
@@ -194,6 +198,9 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
     const s = transformPoint(invert(g.toLayout), { x: p.x * g.layout.width, y: p.y * g.layout.height })
     return { x: s.x / g.source.w, y: s.y / g.source.h }
   }, [])
+
+  const removal = useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, historyIndex, onApplyChange })
+  const { drawPainted, removeSelection } = removal
 
   const drawCanvas = useCallback(() => {
     const canvas = canvasRef.current
@@ -304,13 +311,15 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       ctx.restore()
     }
 
+    drawPainted(ctx, geometry)
+
     if (selectionMask && selectionSize && drawingMode === 'wand') {
       ctx.save()
       ctx.scale(layout.width / selectionSize.w, layout.height / selectionSize.h)
       drawSelectionOverlay(ctx, new Uint8Array(selectionMask), selectionSize.w, selectionSize.h)
       ctx.restore()
     }
-  }, [editState, retouch, resize, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource])
+  }, [editState, retouch, resize, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
 
@@ -393,6 +402,10 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       return img?.naturalWidth && containerSize ? getOutputSize(sourceSize(img), editState, containerSize) : null
     },
     editSelection: (op) => {
+      if (op === 'remove') {
+        removeSelection()
+        return
+      }
       const g = geometryRef.current
       if (!g || !selectionMask || !selectionSize) return
       const edit = selectionToEdit(op, selectionMask, selectionSize, { w: g.layout.width, h: g.layout.height }, g.toLayout, g.source)
@@ -402,7 +415,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         ...(op === 'erase' ? { selectionMask: null, selectionSize: null } : {}),
       }))
     },
-  }), [editState, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange])
+  }), [editState, containerSize, faceKeypoints, selectionMask, selectionSize, onApplyChange, removeSelection])
 
   const getCanvasPoint = useCallback((e: MouseEvent | React.MouseEvent): CanvasPoint | null => {
     const canvas = canvasRef.current
@@ -570,6 +583,11 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         startHeal(pt)
         return
       }
+      if (drawingMode === 'remove') {
+        const pt = getCanvasPoint(e)
+        if (pt) removal.begin(toSource(pt))
+        return
+      }
       if (drawingMode) {
         const pt = getCanvasPoint(e)
         if (!pt) return
@@ -593,11 +611,16 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         dragMovedRef.current = false
       }
     },
-    [drawingMode, brushColor, brushSize, brushOpacity, getCanvasPoint, healSource, onApplyChange, startHeal, selectWithWand, handlePickColor, hitTestOverlay, editingTextId],
+    [drawingMode, brushColor, brushSize, brushOpacity, getCanvasPoint, healSource, onApplyChange, startHeal, selectWithWand, handlePickColor, hitTestOverlay, editingTextId, removal, toSource],
   )
 
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
+      if (removal.isPainting()) {
+        const pt = getCanvasPoint(e)
+        if (pt) removal.extend(toSource(pt))
+        return
+      }
       if (drawingMode === 'heal') {
         const pt = getCanvasPoint(e)
         if (pt) setHealCursor(pt)
@@ -649,7 +672,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         }
       }
     },
-    [isDrawing, getCanvasPoint, throttledDraw, drawingMode, continueHeal, onApplyChange],
+    [isDrawing, getCanvasPoint, throttledDraw, drawingMode, continueHeal, onApplyChange, removal, toSource],
   )
 
   const handleMouseUp = useCallback(() => {
@@ -662,6 +685,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       }
       return
     }
+    if (removal.finish()) return
     if (liveHealRef.current) {
       finishHeal()
       return
@@ -676,7 +700,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       }))
       return
     }
-  }, [isDrawing, onApplyChange, finishHeal])
+  }, [isDrawing, onApplyChange, finishHeal, removal])
 
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 1 && drawingMode) {
@@ -714,6 +738,11 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
           return
         }
         startHeal(pt)
+        return
+      }
+
+      if (drawingMode === 'remove') {
+        removal.begin(toSource(pt))
         return
       }
 
@@ -767,13 +796,20 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       setIsDrawing(false)
       currentStrokeRef.current = null
       liveHealRef.current = null
+      removal.abandon()
       touchRef.current.lastDistance = dist
       touchRef.current.startPanX = panX
       touchRef.current.startPanY = panY
     }
-  }, [drawingMode, brushColor, brushSize, brushOpacity, panX, panY, getCanvasPointFromTouch, healSource, onApplyChange, canvasRef, startHeal, selectWithWand, hitTestOverlay, textOverlays, shapeOverlays, onZoomPanChange])
+  }, [drawingMode, brushColor, brushSize, brushOpacity, panX, panY, getCanvasPointFromTouch, healSource, onApplyChange, canvasRef, startHeal, selectWithWand, hitTestOverlay, textOverlays, shapeOverlays, onZoomPanChange, removal, toSource])
 
   const handleTouchMove = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length === 1 && removal.isPainting()) {
+      e.preventDefault()
+      const pt = getCanvasPointFromTouch(e.touches[0])
+      if (pt) removal.extend(toSource(pt))
+      return
+    }
     if (e.touches.length === 1 && liveHealRef.current) {
       e.preventDefault()
       const touch = e.touches[0]
@@ -862,7 +898,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       }
       touchRef.current.lastDistance = distance
     }
-  }, [isDrawing, zoom, panX, panY, onZoomPanChange, getCanvasPointFromTouch, throttledDraw, continueHeal, onApplyChange])
+  }, [isDrawing, zoom, panX, panY, onZoomPanChange, getCanvasPointFromTouch, throttledDraw, continueHeal, onApplyChange, removal, toSource])
 
   const handleTouchEnd = useCallback((e: React.TouchEvent) => {
     if (e.touches.length === 0) {
@@ -875,6 +911,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
         }
         return
       }
+      if (removal.finish()) return
       if (liveHealRef.current) {
         finishHeal()
         return
@@ -893,7 +930,7 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
     } else if (e.touches.length === 1) {
       touchRef.current.lastDistance = 0
     }
-  }, [isDrawing, onApplyChange, finishHeal])
+  }, [isDrawing, onApplyChange, finishHeal, removal])
 
   const handleContainerMouseMove = useCallback((e: React.MouseEvent) => {
     if (drawingMode === 'heal' && !isDrawing) {
@@ -937,13 +974,14 @@ export function EditorCanvas({ imageSrc, editState, canvasRef, handleRef, viewpo
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      style={{ cursor: drawingMode === 'picker' || drawingMode === 'wand' ? 'crosshair' : drawingMode === 'heal' ? (healSource ? 'cell' : 'crosshair') : drawingMode ? 'crosshair' : 'default' }}
+      style={{ cursor: drawingMode === 'remove' ? removal.cursor : drawingMode === 'picker' || drawingMode === 'wand' ? 'crosshair' : drawingMode === 'heal' ? (healSource ? 'cell' : 'crosshair') : drawingMode ? 'crosshair' : 'default' }}
     >
       {previewFailed && (
         <p role="alert" className="absolute top-2 z-20 px-3 py-1.5 bg-red-900/90 text-red-100 text-xs rounded-lg">
           Your colour edits can&apos;t be shown right now because the graphics card stopped responding. They are safe. Reload the page to see them.
         </p>
       )}
+      <RemovalStatus job={removal.job} onCancel={removal.cancel} onDismiss={removal.dismiss} />
       {loadedSrc !== imageSrc && (
         <div className="absolute inset-0 flex items-center justify-center z-10">
           <div className="text-center">

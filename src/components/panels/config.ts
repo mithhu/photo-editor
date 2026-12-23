@@ -1,4 +1,4 @@
-import type { ChannelMixer, EditState, SelectionOp } from '../../types'
+import type { ChannelMixer, EditState, SelectionCommand } from '../../types'
 
 export interface TabItem {
   id: string
@@ -27,7 +27,7 @@ interface EffectSlider {
 }
 
 interface SelectionAction {
-  op: SelectionOp
+  op: SelectionCommand
   label: string
   compactLabel: string
 }
@@ -125,6 +125,7 @@ export const SHAPES = [
 ]
 
 export const SELECTION_ACTIONS: SelectionAction[] = [
+  { op: 'remove', label: 'Remove & fill', compactLabel: 'Remove' },
   { op: 'erase', label: 'Delete', compactLabel: 'Delete' },
   { op: 'desaturate', label: 'Desaturate', compactLabel: 'Desat' },
   { op: 'brighten', label: 'Brighten', compactLabel: 'Bright' },

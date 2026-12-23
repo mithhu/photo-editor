@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 import type { ApplyOptions } from '../../hooks/useEditHistory'
-import type { EditState, FaceKeypoint, SelectionOp } from '../../types'
+import type { EditState, FaceKeypoint, SelectionCommand } from '../../types'
 
 export type EditUpdater = ((prev: EditState) => EditState) | Partial<EditState>
 export type ApplyChange = (updater: EditUpdater, options?: ApplyOptions) => void
@@ -33,6 +33,6 @@ export interface EditorPanelsProps extends Omit<PanelProps, 'editState' | 'compa
   imageSrc: string | null
   onImageReplace: (src: string) => void
   canvasRef: RefObject<HTMLCanvasElement | null>
-  onEditSelection: (op: SelectionOp) => void
+  onEditSelection: (op: SelectionCommand) => void
   onApplyChange: ApplyChange
 }

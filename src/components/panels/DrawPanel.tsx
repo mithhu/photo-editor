@@ -1,5 +1,5 @@
 import type { ChangeEvent } from 'react'
-import type { EditState, SelectionOp } from '../../types'
+import type { EditState, SelectionCommand } from '../../types'
 import { Slider } from '../Slider'
 import { DRAWING_TOOLS } from './drawingTools'
 import { actionClass, optionClass } from './panelUtils'
@@ -8,7 +8,7 @@ import { WandPanel } from './WandPanel'
 
 interface DrawPanelProps extends PanelProps {
   selectionMask: EditState['selectionMask']
-  onEditSelection: (op: SelectionOp) => void
+  onEditSelection: (op: SelectionCommand) => void
 }
 
 export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }: DrawPanelProps) {
@@ -30,7 +30,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
 
   return (
     <div className={compact ? 'space-y-3' : ''}>
-      <div className={compact ? 'flex gap-2' : 'grid grid-cols-3 gap-2 mb-4'}>
+      <div className={compact ? 'flex gap-1' : 'grid grid-cols-3 gap-2 mb-4'}>
         {DRAWING_TOOLS.map((tool) => {
           const isActive = drawingMode === tool.id
           const handleClick = () => applyChange({ drawingMode: isActive ? null : tool.id, ...tool.clears })
@@ -39,7 +39,7 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
               key={tool.id}
               onClick={handleClick}
               title={tool.compactTitle}
-              className={`text-sm rounded-lg ${tool.compactIcon ? 'shrink-0 w-10 h-10' : 'flex-1 py-2'} ${optionClass(isActive, true)}`}
+              className={`rounded-lg ${tool.compactIcon ? 'text-sm shrink-0 w-10 h-10' : 'text-xs flex-1 h-10'} ${optionClass(isActive, true)}`}
             >
               {tool.compactIcon ?? tool.label}
             </button>
@@ -96,6 +96,13 @@ export function DrawPanel({ editState, selectionMask, onEditSelection, ...edit }
               Reset source
             </button>
           )}
+        </div>
+      )}
+      {drawingMode === 'remove' && (
+        <div className={infoBox}>
+          <p className="text-xs text-zinc-400">
+            Paint over all of something in one go, then let go. Works best on small things against simple backgrounds.
+          </p>
         </div>
       )}
       {compact && wandPanel}
