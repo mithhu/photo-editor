@@ -33,8 +33,8 @@ export function usePortraitCrop(
       if (crop) {
         onApplyChange((s) => ({ ...s, customCrop: crop, cropRatio: 'custom' }))
       }
-    } catch (err: any) {
-      setError(err.message || 'Portrait crop failed')
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : 'Portrait crop failed')
     } finally {
       setLoading(false)
     }

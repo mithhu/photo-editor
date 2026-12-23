@@ -7,7 +7,10 @@ import { useProjectSave } from './hooks/useProjectSave'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
 import { OnboardingTour } from './components/OnboardingTour'
-import type { EditState, TextOverlay, FaceKeypoint } from './types'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { SaveStatus } from './components/SaveStatus'
+import type { EditorCanvasHandle } from './components/EditorCanvas'
+import type { EditState, TextOverlay, FaceKeypoint, SelectionOp } from './types'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -53,33 +56,64 @@ function EditorFallback() {
   )
 }
 
+function newTextOverlay(): TextOverlay {
+  return {
+    id: String(Date.now()),
+    text: 'Text',
+    x: 0.5,
+    y: 0.5,
+    fontSize: 32,
+    color: '#ffffff',
+    fontFamily: 'sans-serif',
+    fontWeight: 'normal',
+    fontStyle: 'normal',
+    textShadow: false,
+    opacity: 1,
+    rotation: 0,
+  }
+}
+
+/** blob: links stop working once their owner drops them; undo and autosave need the photo itself */
+async function toDataUrl(src: string): Promise<string> {
+  if (!src.startsWith('blob:')) return src
+  const blob = await (await fetch(src)).blob()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+
 export default function App() {
-  const [imageSrc, setImageSrc] = useState<string | null>(null)
   const [mode, setMode] = useState<'editor' | 'collage' | 'batch'>('editor')
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [uploadLoading, setUploadLoading] = useState<boolean>(false)
   const [showShareModal, setShowShareModal] = useState<boolean>(false)
   const [showBeforeAfter, setShowBeforeAfter] = useState<boolean>(false)
   const [showExportDialog, setShowExportDialog] = useState<boolean>(false)
-  const [originalImageSrc, setOriginalImageSrc] = useState<string | null>(null)
   const [showCompare, setShowCompare] = useState<boolean>(false)
   const [showShortcutsOverlay, setShowShortcutsOverlay] = useState<boolean>(false)
   const [swRegistration, setSwRegistration] = useState<ServiceWorkerRegistration | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-
-  const [hasSavedProject, setHasSavedProject] = useState<boolean>(() => {
-    try {
-      const raw = localStorage.getItem('photosai-project')
-      return raw ? !!JSON.parse(raw).imageSrc : false
-    } catch { return false }
-  })
+  const editorRef = useRef<EditorCanvasHandle | null>(null)
+  const viewportRef = useRef<{ w: number; h: number }>({ w: 1000, h: 700 })
+  const renderFull = useCallback(async () => {
+    if (!editorRef.current) throw new Error('The editor is still loading')
+    return editorRef.current.renderFull()
+  }, [])
+  const getOutputSize = useCallback(() => editorRef.current?.getOutputSize() ?? null, [])
+  const editSelection = useCallback((op: SelectionOp) => editorRef.current?.editSelection(op), [])
 
   const {
+    imageSrc,
+    originalImageSrc,
     editState,
-    setEditState,
     applyChange,
     applySliderChange,
     applyNestedSliderChange,
+    replaceImage,
+    openImage,
     undo,
     redo,
     reset,
@@ -95,23 +129,26 @@ export default function App() {
 
   const handleTourComplete = useCallback(() => setShowTour(false), [])
 
-  const { clear, restore } = useProjectSave(imageSrc, editState, setEditState, setImageSrc)
+  const { saveState, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
 
   useEffect(() => {
-    if (imageSrc) {
-      import('./utils/faceMesh').then(m => m.loadFaceMesh())
-      const img = new Image()
-      img.onload = () => {
-        import('./utils/beautyPipeline').then(m => {
-          m.detectAndCacheKeypoints(img).then(kp => {
-            if (kp) setFaceKeypoints(kp)
-          })
-        })
-      }
-      img.src = imageSrc
-    } else {
+    if (!imageSrc) {
       setFaceKeypoints(null)
+      return
     }
+    let stale = false
+    import('./utils/faceMesh').then(m => m.loadFaceMesh())
+    const img = new Image()
+    img.onload = () => {
+      import('./utils/beautyPipeline').then(m => {
+        // No face found in this photo: don't keep the last photo's face
+        m.detectAndCacheKeypoints(img).catch(() => null).then(kp => {
+          if (!stale) setFaceKeypoints(kp)
+        })
+      })
+    }
+    img.src = imageSrc
+    return () => { stale = true }
   }, [imageSrc])
 
   useEffect(() => {
@@ -126,6 +163,10 @@ export default function App() {
   useEffect(() => {
     const handler = (e: Event) => setSwRegistration((e as CustomEvent<ServiceWorkerRegistration>).detail)
     window.addEventListener('sw-update-available', handler)
+    // An update can already be waiting before this listener exists
+    if (navigator.serviceWorker?.controller) {
+      navigator.serviceWorker.getRegistration().then((reg) => { if (reg?.waiting) setSwRegistration(reg) }).catch(() => undefined)
+    }
     return () => window.removeEventListener('sw-update-available', handler)
   }, [])
 
@@ -184,7 +225,7 @@ export default function App() {
       }
       if (e.key === 'w') {
         e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'wand' ? null : 'wand', selectionMask: null }))
+        applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === 'wand' ? null : 'wand', selectionMask: null, selectionSize: null }))
       }
       if (e.key === 'g') {
         e.preventDefault()
@@ -192,24 +233,12 @@ export default function App() {
       }
       if (e.key === 'Escape') {
         e.preventDefault()
-        applyChange((s: EditState) => ({ ...s, drawingMode: null, healSource: null, selectionMask: null }))
+        applyChange((s: EditState) => ({ ...s, drawingMode: null, healSource: null, selectionMask: null, selectionSize: null }))
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (editState.selectionMask && editState.drawingMode === 'wand') {
           e.preventDefault()
-          const canvas = canvasRef.current
-          if (canvas) {
-            const ctx = canvas.getContext('2d')
-            if (ctx) {
-              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-              const d = imgData.data
-              const mask = editState.selectionMask
-              for (let j = 0; j < mask.length; j++) {
-                if (mask[j] >= 128) d[j * 4 + 3] = 0
-              }
-              ctx.putImageData(imgData, 0, 0)
-            }
-          }
+          editSelection('erase')
         }
       }
       if (e.key === '[' || e.key === '-') {
@@ -223,12 +252,11 @@ export default function App() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [imageSrc, showShortcutsOverlay, undo, redo, applyChange, editState.drawingMode, editState.selectionMask])
+  }, [imageSrc, showShortcutsOverlay, undo, redo, applyChange, editSelection, editState.drawingMode, editState.selectionMask])
 
   const handleImageLoad = (src: string): void => {
-    setImageSrc(src)
-    setOriginalImageSrc(src)
-    reset()
+    openImage(src)
+    dismissSavedProject()
     try {
       if (!localStorage.getItem('photosai-tour-completed')) {
         setTimeout(() => setShowTour(true), 600)
@@ -253,9 +281,30 @@ export default function App() {
   }
 
   const handleNewImage = (): void => {
-    setImageSrc(null)
-    reset()
+    openImage(null)
     clear()
+  }
+
+  const handleRestore = (): void => {
+    if (!savedProject) return
+    openImage(savedProject.imageSrc, savedProject.originalImageSrc, savedProject.editState)
+    dismissSavedProject()
+  }
+
+  const handleImageReplace = async (src: string): Promise<void> => {
+    try {
+      replaceImage(await toDataUrl(src))
+    } catch {
+      window.alert('The new version of your photo could not be opened. Please try again.')
+    }
+  }
+
+  const closeDialogs = (): void => {
+    setShowCompare(false)
+    setShowShareModal(false)
+    setShowBeforeAfter(false)
+    setShowExportDialog(false)
+    setShowShortcutsOverlay(false)
   }
 
   const handleDownload = (): void => setShowExportDialog(true)
@@ -272,7 +321,7 @@ export default function App() {
       <Suspense fallback={<EditorFallback />}>
         <CollageBuilder
           onComplete={(dataUrl: string) => {
-            setImageSrc(dataUrl)
+            handleImageLoad(dataUrl)
             setMode('editor')
           }}
           onBack={() => setMode('editor')}
@@ -286,6 +335,7 @@ export default function App() {
       <Suspense fallback={<EditorFallback />}>
         <BatchProcessor
           editState={editState}
+          viewport={viewportRef.current}
           onBack={() => setMode('editor')}
         />
       </Suspense>
@@ -314,12 +364,12 @@ export default function App() {
           <span className="text-indigo-400">Photos</span><span className="text-zinc-200">AI</span>
         </h1>
         <p className="text-zinc-500 text-sm mb-8">AI-powered photo editing in your browser</p>
-        {hasSavedProject && (
+        {savedProject && (
           <div className="mb-4 p-4 bg-zinc-800 border border-zinc-700 rounded-xl text-center">
             <p className="text-zinc-300 text-sm mb-2">You have an unsaved project</p>
             <div className="flex gap-2 justify-center">
-              <button onClick={() => { restore(); setHasSavedProject(false) }} className="px-4 py-2 bg-indigo-500 text-zinc-900 rounded-lg text-sm font-medium">Restore</button>
-              <button onClick={() => { clear(); setHasSavedProject(false) }} className="px-4 py-2 bg-zinc-700 text-zinc-300 rounded-lg text-sm">Discard</button>
+              <button onClick={handleRestore} className="px-4 py-2 bg-indigo-500 text-zinc-900 rounded-lg text-sm font-medium">Restore</button>
+              <button onClick={clear} className="px-4 py-2 bg-zinc-700 text-zinc-300 rounded-lg text-sm">Discard</button>
             </div>
           </div>
         )}
@@ -353,7 +403,7 @@ export default function App() {
   const addTextOverlay = (): void =>
     applyChange((s: EditState) => ({
       ...s,
-      textOverlays: [...(s.textOverlays || []), { id: Date.now(), text: 'Text', x: 0.5, y: 0.5, fontSize: 32, color: '#ffffff' } as unknown as TextOverlay],
+      textOverlays: [...(s.textOverlays || []), newTextOverlay()],
     }))
 
   return (
@@ -389,8 +439,9 @@ export default function App() {
         onBatch={() => setMode('batch')}
         onResetAll={reset}
         onOpenShortcuts={() => setShowShortcutsOverlay(true)}
-        canvasRef={canvasRef}
+        renderFull={renderFull}
       />
+      <SaveStatus saveState={saveState} />
 
       <div className="flex-1 flex flex-col lg:flex-row lg:gap-4 lg:p-4 min-h-0 overflow-hidden relative">
         <Suspense fallback={<EditorFallback />}>
@@ -398,11 +449,11 @@ export default function App() {
             imageSrc={imageSrc}
             editState={editState}
             canvasRef={canvasRef}
-            isComparing={false}
+            handleRef={editorRef}
+            viewportRef={viewportRef}
             faceKeypoints={faceKeypoints}
             onZoomPanChange={(v: Partial<EditState>) => applyChange((s: EditState) => ({ ...s, ...v }))}
             onApplyChange={applyChange}
-            onImageReplace={(newSrc: string) => { setImageSrc(newSrc) }}
             onBeautyProcessingChange={setBeautyProcessing}
           />
 
@@ -419,9 +470,10 @@ export default function App() {
               historyIndex={historyIndex}
               historyLength={historyLength}
               imageSrc={imageSrc}
-              onImageReplace={(newSrc: string) => { setImageSrc(newSrc) }}
+              onImageReplace={handleImageReplace}
               canvasRef={canvasRef}
               onApplyChange={applyChange}
+              onEditSelection={editSelection}
             />
           </div>
 
@@ -435,15 +487,17 @@ export default function App() {
             faceKeypoints={faceKeypoints}
             onAddText={addTextOverlay}
             imageSrc={imageSrc}
-            onImageReplace={(newSrc: string) => { setImageSrc(newSrc) }}
+            onImageReplace={handleImageReplace}
             canvasRef={canvasRef}
             onApplyChange={applyChange}
+            onEditSelection={editSelection}
           />
         </Suspense>
       </div>
 
       <OnboardingTour active={showTour} onComplete={handleTourComplete} />
 
+      <ErrorBoundary onClose={closeDialogs}>
       <Suspense fallback={null}>
         {showCompare && (
           <CompareSlider
@@ -455,7 +509,7 @@ export default function App() {
         )}
         {showShareModal && (
           <ShareModal
-            canvasRef={canvasRef}
+            renderFull={renderFull}
             onClose={() => setShowShareModal(false)}
             onBeforeAfter={() => { setShowShareModal(false); setShowBeforeAfter(true) }}
           />
@@ -463,13 +517,14 @@ export default function App() {
         {showBeforeAfter && originalImageSrc && (
           <BeforeAfterCard
             originalSrc={originalImageSrc}
-            canvasRef={canvasRef}
+            renderFull={renderFull}
             onClose={() => setShowBeforeAfter(false)}
           />
         )}
         {showExportDialog && (
           <ExportDialog
-            canvasRef={canvasRef}
+            renderFull={renderFull}
+            getOutputSize={getOutputSize}
             onClose={() => setShowExportDialog(false)}
           />
         )}
@@ -478,6 +533,7 @@ export default function App() {
           onClose={() => setShowShortcutsOverlay(false)}
         />
       </Suspense>
+      </ErrorBoundary>
       <Analytics />
       <SpeedInsights />
     </div>

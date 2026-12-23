@@ -1,16 +1,26 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
+import {
+  applyEdit, createHistory, endGroup, redoStep, replacePhoto, undoStep,
+  type ApplyOptions, type EditHistory, type EditStateUpdater,
+} from '../state/history'
 import type { EditState } from '../types'
 
-const HISTORY_LIMIT = 30
+export type { ApplyOptions } from '../state/history'
 
-type EditStateUpdater = Partial<EditState> | ((state: EditState) => EditState)
+const SLIDER_BURST_MS = 500
 
 export interface UseEditHistoryReturn {
+  imageSrc: string | null
+  /** The photo as opened, before any AI tool replaced it */
+  originalImageSrc: string | null
   editState: EditState
-  setEditState: React.Dispatch<React.SetStateAction<EditState>>
-  applyChange: (updater: EditStateUpdater) => void
+  applyChange: (updater: EditStateUpdater, options?: ApplyOptions) => void
   applySliderChange: (key: string, value: number) => void
   applyNestedSliderChange: (updater: EditStateUpdater) => void
+  /** Swap in an AI-edited version of the open photo, as one undo step */
+  replaceImage: (src: string) => void
+  /** Open a photo (or close it with null) with a fresh history */
+  openImage: (src: string | null, original?: string | null, editState?: EditState) => void
   undo: () => void
   redo: () => void
   reset: () => void
@@ -21,84 +31,72 @@ export interface UseEditHistoryReturn {
 }
 
 export function useEditHistory(initialState: EditState): UseEditHistoryReturn {
-  const [editState, setEditState] = useState<EditState>(initialState)
-  const [history, setHistory] = useState<EditState[]>([])
-  const [future, setFuture] = useState<EditState[]>([])
-  const sliderCommitRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const nestedSliderCommitRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Always-current snapshot of editState, so callbacks don't rely on closure captures
-  const editStateRef = useRef<EditState>(initialState)
-  useEffect(() => { editStateRef.current = editState }, [editState])
+  const [history, setHistory] = useState<EditHistory>(() => createHistory(initialState))
+  // The ref is the latest history, so several changes in one tick build on each other
+  const historyRef = useRef<EditHistory>(history)
+  const lastSliderRef = useRef<number>(0)
 
-  const applyChange = useCallback((updater: EditStateUpdater) => {
-    setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editStateRef.current])
-    setFuture([])
-    setEditState((s) => (typeof updater === 'function' ? updater(s) : { ...s, ...updater }))
-  }, [])
-
-  const applySliderChange = useCallback((key: string, value: number) => {
-    if (!sliderCommitRef.current) {
-      setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editStateRef.current])
-      setFuture([])
-    }
-    clearTimeout(sliderCommitRef.current!)
-    setEditState((s) => ({ ...s, [key]: value }))
-    sliderCommitRef.current = setTimeout(() => {
-      sliderCommitRef.current = null
-    }, 500)
-  }, [])
-
-  const applyNestedSliderChange = useCallback((updater: EditStateUpdater) => {
-    if (!nestedSliderCommitRef.current) {
-      setHistory((h) => [...h.slice(-(HISTORY_LIMIT - 1)), editStateRef.current])
-      setFuture([])
-    }
-    clearTimeout(nestedSliderCommitRef.current!)
-    setEditState((s) => (typeof updater === 'function' ? updater(s) : { ...s, ...updater }))
-    nestedSliderCommitRef.current = setTimeout(() => {
-      nestedSliderCommitRef.current = null
-    }, 500)
-  }, [])
-
-  useEffect(() => () => {
-    clearTimeout(sliderCommitRef.current!)
-    clearTimeout(nestedSliderCommitRef.current!)
-  }, [])
-
-  const undo = useCallback(() => {
-    if (history.length === 0) return
-    const previous = history[history.length - 1]
-    setHistory((h) => h.slice(0, -1))
-    setFuture((f) => [editStateRef.current, ...f])
-    setEditState(previous)
+  // Count a burst from when the last tick finished drawing, or slow renders would split one drag
+  useEffect(() => {
+    if (history.group) lastSliderRef.current = performance.now()
   }, [history])
 
-  const redo = useCallback(() => {
-    if (future.length === 0) return
-    const next = future[0]
-    setFuture((f) => f.slice(1))
-    setHistory((h) => [...h, editStateRef.current])
-    setEditState(next)
-  }, [future])
+  const update = useCallback((change: (history: EditHistory) => EditHistory) => {
+    historyRef.current = change(historyRef.current)
+    setHistory(historyRef.current)
+  }, [])
+
+  const applyChange = useCallback((updater: EditStateUpdater, options?: ApplyOptions) => {
+    update((h) => applyEdit(h, updater, options))
+  }, [update])
+
+  const applyInBurst = useCallback((updater: EditStateUpdater, coalesce: string) => {
+    const now = performance.now()
+    const continues = now - lastSliderRef.current < SLIDER_BURST_MS
+    lastSliderRef.current = now
+    update((h) => applyEdit(continues ? h : endGroup(h), updater, { coalesce }))
+  }, [update])
+
+  const applySliderChange = useCallback((key: string, value: number) => {
+    applyInBurst({ [key]: value }, `slider-${key}`)
+  }, [applyInBurst])
+
+  const applyNestedSliderChange = useCallback((updater: EditStateUpdater) => {
+    applyInBurst(updater, 'nested-slider')
+  }, [applyInBurst])
+
+  const { originalImageSrc } = history
+  const replaceImage = useCallback((src: string) => {
+    // AI tools take a while: drop the result if another photo was opened meanwhile
+    update((h) => (h.originalImageSrc === originalImageSrc ? replacePhoto(h, src) : h))
+  }, [update, originalImageSrc])
+
+  const openImage = useCallback((src: string | null, original: string | null = src, editState: EditState = initialState) => {
+    update(() => createHistory(editState, src, original))
+  }, [update, initialState])
+
+  const undo = useCallback(() => update(undoStep), [update])
+  const redo = useCallback(() => update(redoStep), [update])
 
   const reset = useCallback(() => {
-    setEditState(initialState)
-    setHistory([])
-    setFuture([])
-  }, [initialState])
+    update((h) => createHistory(initialState, h.present.imageSrc, h.originalImageSrc))
+  }, [update, initialState])
 
   return {
-    editState,
-    setEditState,
+    imageSrc: history.present.imageSrc,
+    originalImageSrc,
+    editState: history.present.editState,
     applyChange,
     applySliderChange,
     applyNestedSliderChange,
+    replaceImage,
+    openImage,
     undo,
     redo,
     reset,
-    canUndo: history.length > 0,
-    canRedo: future.length > 0,
-    historyIndex: history.length,
-    historyLength: history.length + 1 + future.length,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    historyIndex: history.past.length,
+    historyLength: history.past.length + 1 + history.future.length,
   }
 }
