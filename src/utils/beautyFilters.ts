@@ -9,7 +9,8 @@
  * Skin blur uses a fast O(n*r) separable two-pass approach.
  */
 
-import { blurCanvas } from './blur'
+import { blurCanvas, boxBlur } from './blur'
+import { tunedRadius, type EffectScale } from './effectScale'
 import type { FaceKeypoint, BeautySettings } from '../types'
 import { FACE_REGIONS } from './faceMesh'
 
@@ -60,9 +61,9 @@ function readMask(canvas: OffscreenCanvas): Float32Array {
 }
 
 function createSkinMask(
+  { width, height, data }: ImageData,
   keypoints: FaceKeypoint[],
-  width: number,
-  height: number
+  scale: EffectScale
 ): Float32Array | null {
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D
@@ -89,9 +90,10 @@ function createSkinMask(
   }
   ctx.globalCompositeOperation = 'source-over'
 
-  const blurRadius = Math.max(6, Math.round(width * 0.015))
+  const blurRadius = Math.max(6, Math.round(scale.photoWidth * 0.015)) * scale.unit
   const mask = readMask(blurCanvas(canvas, blurRadius))
-  for (let i = 0; i < mask.length; i++) if (!hardMask[i]) mask[i] = 0
+  // Where a background was removed there is no skin, only black.
+  for (let i = 0; i < mask.length; i++) mask[i] *= hardMask[i] * (data[i * 4 + 3] / 255)
   return mask
 }
 
@@ -194,7 +196,8 @@ function applySkinSmoothing(
   imageData: ImageData,
   keypoints: FaceKeypoint[],
   amount: number,
-  skinMask: Float32Array | null
+  skinMask: Float32Array | null,
+  unit: number
 ): void {
   if (amount <= 0 || !keypoints?.length) return
 
@@ -202,7 +205,7 @@ function applySkinSmoothing(
   const intensity = amount / 100
   if (!skinMask) return
 
-  const radius = Math.max(2, Math.round(2 + intensity * 4))
+  const radius = tunedRadius(Math.max(2, Math.round(2 + intensity * 4)), unit)
   skinAwareBlur(data, width, height, skinMask, radius, intensity * 0.65)
 }
 
@@ -254,7 +257,8 @@ function applyBlemishRemoval(
   imageData: ImageData,
   keypoints: FaceKeypoint[],
   amount: number,
-  skinMask: Float32Array | null
+  skinMask: Float32Array | null,
+  unit: number
 ): void {
   if (amount <= 0 || !keypoints?.length) return
 
@@ -262,51 +266,36 @@ function applyBlemishRemoval(
   const intensity = amount / 100
   if (!skinMask) return
 
-  const copy = new Uint8ClampedArray(data)
-  const radius = 2
+  const around = new Uint8ClampedArray(data)
+  boxBlur(around, width, height, tunedRadius(2, unit))
+  // Compare spots, not single pixels: at full detail, pores and noise would all look like blemishes.
+  const spot = new Uint8ClampedArray(data)
+  const spotRadius = tunedRadius(0, unit)
+  if (spotRadius > 0) boxBlur(spot, width, height, spotRadius)
 
-  for (let y = radius; y < height - radius; y++) {
-    for (let x = radius; x < width - radius; x++) {
-      const idx = y * width + x
-      if (skinMask[idx] < 0.2) continue
-
-      const pi = idx * 4
-      const cr = copy[pi], cg = copy[pi + 1], cb = copy[pi + 2]
-
-      let sumR = 0, sumG = 0, sumB = 0, n = 0
-      for (let dy = -radius; dy <= radius; dy++) {
-        for (let dx = -radius; dx <= radius; dx++) {
-          const ni = ((y + dy) * width + (x + dx)) * 4
-          sumR += copy[ni]; sumG += copy[ni + 1]; sumB += copy[ni + 2]
-          n++
-        }
-      }
-      const avgR = sumR / n, avgG = sumG / n, avgB = sumB / n
-
-      const diff = Math.abs(cr - avgR) + Math.abs(cg - avgG) + Math.abs(cb - avgB)
-      const threshold = 35 - intensity * 15
-
-      if (diff > threshold) {
-        const blend = Math.min(1, (diff - threshold) / 50) * intensity * skinMask[idx] * 0.6
-        data[pi] = clamp(cr * (1 - blend) + avgR * blend)
-        data[pi + 1] = clamp(cg * (1 - blend) + avgG * blend)
-        data[pi + 2] = clamp(cb * (1 - blend) + avgB * blend)
-      }
-    }
+  const threshold = 35 - intensity * 15
+  for (let p = 0; p < skinMask.length; p++) {
+    if (skinMask[p] < 0.2) continue
+    const i = p * 4
+    const diff = Math.abs(spot[i] - around[i]) + Math.abs(spot[i + 1] - around[i + 1]) + Math.abs(spot[i + 2] - around[i + 2])
+    if (diff <= threshold) continue
+    const blend = Math.min(1, (diff - threshold) / 50) * intensity * skinMask[p] * 0.6
+    for (let c = i; c < i + 3; c++) data[c] = clamp(data[c] + (around[c] - spot[c]) * blend)
   }
 }
 
 function applyBrightenEyes(
   imageData: ImageData,
   keypoints: FaceKeypoint[],
-  amount: number
+  amount: number,
+  { unit, photoWidth }: EffectScale
 ): void {
   if (amount <= 0 || !keypoints?.length) return
 
   const { width, height, data } = imageData
   const intensity = amount / 100
 
-  const eyeFeather = Math.max(1, Math.round(width * 0.004))
+  const eyeFeather = Math.max(1, Math.round(photoWidth * 0.004)) * unit
   const eyeMask = createMultiRegionMask(keypoints, [
     FACE_REGIONS.leftEye, FACE_REGIONS.rightEye,
   ], width, height, eyeFeather)
@@ -330,7 +319,7 @@ function applyBrightenEyes(
 
   const underEyeLeft = [111, 116, 117, 118, 119, 120, 121, 128, 245]
   const underEyeRight = [340, 345, 346, 347, 348, 349, 350, 357, 465]
-  const underFeather = Math.max(2, Math.round(width * 0.008))
+  const underFeather = Math.max(2, Math.round(photoWidth * 0.008)) * unit
   const underMask = createMultiRegionMask(keypoints, [
     underEyeLeft, underEyeRight,
   ], width, height, underFeather)
@@ -338,7 +327,7 @@ function applyBrightenEyes(
   if (underMask) {
     const cheekMask = createMultiRegionMask(keypoints, [
       FACE_REGIONS.leftCheek, FACE_REGIONS.rightCheek,
-    ], width, height, 2)
+    ], width, height, 2 * unit)
 
     let cheekR = 0, cheekG = 0, cheekB = 0, cheekN = 0
     if (cheekMask) {
@@ -373,14 +362,15 @@ function applyBrightenEyes(
 function applyTeethWhitening(
   imageData: ImageData,
   keypoints: FaceKeypoint[],
-  amount: number
+  amount: number,
+  { unit, photoWidth }: EffectScale
 ): void {
   if (amount <= 0 || !keypoints?.length) return
 
   const { width, height, data } = imageData
   const intensity = amount / 100
 
-  const feather = Math.max(1, Math.round(width * 0.004))
+  const feather = Math.max(1, Math.round(photoWidth * 0.004)) * unit
   const mask = createMultiRegionMask(keypoints, [FACE_REGIONS.innerLips], width, height, feather)
   if (!mask) return
 
@@ -402,15 +392,16 @@ function applyTeethWhitening(
 export function applyBeautyToImageData(
   imageData: ImageData,
   keypoints: FaceKeypoint[],
-  settings: BeautySettings
+  settings: BeautySettings,
+  scale: EffectScale
 ): void {
   const { smooth = 0, blemish = 0, evenness = 0, brightenEyes = 0, teethWhiten = 0 } = settings
   const needsSkinMask = smooth > 0 || blemish > 0 || evenness > 0
-  const skinMask = needsSkinMask ? createSkinMask(keypoints, imageData.width, imageData.height) : null
+  const skinMask = needsSkinMask ? createSkinMask(imageData, keypoints, scale) : null
 
-  if (smooth > 0) applySkinSmoothing(imageData, keypoints, smooth, skinMask)
-  if (blemish > 0) applyBlemishRemoval(imageData, keypoints, blemish, skinMask)
+  if (smooth > 0) applySkinSmoothing(imageData, keypoints, smooth, skinMask, scale.unit)
+  if (blemish > 0) applyBlemishRemoval(imageData, keypoints, blemish, skinMask, scale.unit)
   if (evenness > 0) applySkinToneEvenness(imageData, keypoints, evenness, skinMask)
-  if (brightenEyes > 0) applyBrightenEyes(imageData, keypoints, brightenEyes)
-  if (teethWhiten > 0) applyTeethWhitening(imageData, keypoints, teethWhiten)
+  if (brightenEyes > 0) applyBrightenEyes(imageData, keypoints, brightenEyes, scale)
+  if (teethWhiten > 0) applyTeethWhitening(imageData, keypoints, teethWhiten, scale)
 }

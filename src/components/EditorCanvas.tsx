@@ -6,8 +6,10 @@ import { useCanvasGestures } from '../hooks/useCanvasGestures'
 import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
-import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, invalidateFaceCache, runBeautyPipeline } from '../utils/beautyPipeline'
+import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, runBeautyPipeline } from '../utils/beautyPipeline'
 import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
+import { useFaceToolsRecovery } from '../hooks/useFaceTools'
+import type { FaceLayer } from '../render/faceLayer'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
@@ -218,7 +220,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     if (cropping && changed) onApplyChange?.((s) => ({ ...s, drawingMode: null }))
   })
 
-  const beautyResultRef = useRef<HTMLCanvasElement | null>(null)
+  const beautyResultRef = useRef<FaceLayer[] | null>(null)
   const beautyRunIdRef = useRef<number>(0)
   const beautyJobRef = useRef<Promise<void> | null>(null)
 
@@ -360,7 +362,6 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     setLoadCount((n) => n + 1)
     beautyResultRef.current = null
     beautyRunIdRef.current++
-    invalidateFaceCache()
     throttledDraw()
   }, [throttledDraw, imageSrc])
 
@@ -370,6 +371,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
   const hasBeautyEffect = hasActiveBeauty(beauty) || hasActiveReshape(faceReshape) || hasActiveMakeup(makeup) || hasActiveEmotion(emotion) || hasActiveAge(ageTransform)
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
+  const faceToolsRecovery = useFaceToolsRecovery()
 
   useEffect(() => {
     onBeautyProcessingChange?.(beautyProcessing)
@@ -404,10 +406,10 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
         if (cancelled || beautyRunIdRef.current !== myRunId) return
 
-        beautyResultRef.current = result?.canvas ?? null
+        beautyResultRef.current = result
         redrawRef.current?.()
       } catch {
-        // Face detection may fail — no face in image, or model loading issue
+        // The face model could not run; the face panels say so and it is tried again on the next change
       } finally {
         if (!cancelled && beautyRunIdRef.current === myRunId) {
           setBeautyProcessing(false)
@@ -416,7 +418,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     })()
 
     return () => { cancelled = true }
-  }, [hasBeautyEffect, beauty, faceReshape, makeup, emotion, ageTransform, retouch, imageSrc, loadCount])
+  }, [hasBeautyEffect, beauty, faceReshape, makeup, emotion, ageTransform, retouch, imageSrc, loadCount, faceToolsRecovery])
 
   useImperativeHandle(handleRef, () => ({
     renderFull: async () => {

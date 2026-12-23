@@ -1,6 +1,5 @@
 import type { ObjectDetection } from '@tensorflow-models/coco-ssd'
-
-let model: ObjectDetection | null = null
+import { detectFaces, type FaceBox } from './faceCrop'
 
 const isDev: boolean = typeof window !== 'undefined' && window.location.hostname === 'localhost'
 
@@ -17,27 +16,44 @@ interface CropRegion {
   h: number
 }
 
-async function loadModel(): Promise<ObjectDetection> {
-  if (!model) {
-    const tf = await import('@tensorflow/tfjs')
-    await tf.ready()
-    const cocoSsd = await import('@tensorflow-models/coco-ssd')
-    try {
-      const config = isDev
+let loading: Promise<ObjectDetection> | null = null
+
+function loadModel(): Promise<ObjectDetection> {
+  if (!loading) {
+    loading = (async () => {
+      const tf = await import('@tensorflow/tfjs')
+      await tf.ready()
+      const cocoSsd = await import('@tensorflow-models/coco-ssd')
+      return cocoSsd.load(isDev
         ? { modelUrl: '/proxy-tfjs-models/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json' }
-        : undefined
-      model = await cocoSsd.load(config)
-    } catch (e: unknown) {
-      throw new Error(`COCO-SSD model failed to load: ${e instanceof Error ? e.message : String(e)}. Check your network connection.`)
-    }
+        : undefined)
+    })()
+    // Try again next time
+    loading.catch(() => { loading = null })
   }
-  return model
+  return loading
 }
 
-export async function detectSubjects(imageElement: HTMLImageElement): Promise<Prediction[]> {
-  const m = await loadModel()
-  const predictions: Prediction[] = await m.detect(imageElement)
-  return predictions
+/** Subjects in the photo. Without the object finder, faces are used if there are any. */
+export async function detectSubjects(img: HTMLImageElement, cacheKey: string): Promise<{ predictions: Prediction[]; facesOnly: boolean }> {
+  let model: ObjectDetection
+  try {
+    model = await loadModel()
+  } catch (err) {
+    console.warn('[SmartCrop] Could not load the object finder:', err)
+    const faces = await detectFaces(img, cacheKey).catch(() => [])
+    if (faces.length === 0) {
+      throw new Error('The object finder could not be downloaded. Check your connection and try again.')
+    }
+    return { predictions: faces.map(boxAroundPerson), facesOnly: true }
+  }
+  return { predictions: await model.detect(img), facesOnly: false }
+}
+
+/** A face alone is a very tight crop, so include hair and shoulders. */
+function boxAroundPerson({ topLeft: [x1, y1], bottomRight: [x2, y2] }: FaceBox): Prediction {
+  const w = x2 - x1, h = y2 - y1
+  return { bbox: [x1 - w, y1 - h * 0.6, w * 3, h * 3], class: 'person', score: 1 }
 }
 
 export function computeSmartCrop(

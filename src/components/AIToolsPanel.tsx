@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useCallback, useEffect, type RefObject, type ChangeEvent } from 'react'
+import { useState, useRef, useMemo, type RefObject, type ChangeEvent } from 'react'
 import { removeBackground } from '../utils/backgroundRemoval'
 import {
   SOLID_COLORS, GRADIENT_PRESETS, SCENE_PRESETS,
@@ -7,34 +7,21 @@ import {
 } from '../utils/backgroundReplace'
 import { detectSubjects, computeSmartCrop } from '../utils/smartCrop'
 import { usePortraitCrop } from '../hooks/usePortraitCrop'
+import { drawPhoto, loadPhoto } from '../utils/photoCanvas'
 import { applyStyleTransfer, STYLE_PRESETS } from '../utils/styleTransfer'
 import { suggestFilters } from '../utils/filterSuggestions'
 import { getStyleImages } from '../utils/styleImages'
 import { upscaleImage } from '../utils/upscale'
-import { denoiseFromSrc } from '../utils/denoise'
+import { denoisePhoto } from '../utils/denoise'
+import { aiJobs, useAiJobs, type AiJobKind } from '../state/aiJobs'
+import { JobStatus } from './JobStatus'
 import type { EditState } from '../types'
-
-interface BgProgress {
-  key: string
-  percent: number
-}
 
 interface FilterSuggestion {
   filter: string
   reason: string
   confidence: number
   preset: string
-}
-
-/** Object URLs stop working once revoked, so undo and autosave need the data itself. */
-async function toDataUrl(objectUrl: string): Promise<string> {
-  const blob = await (await fetch(objectUrl)).blob()
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(new Error('Could not read the new image'))
-    reader.readAsDataURL(blob)
-  })
 }
 
 interface AIToolsPanelProps {
@@ -45,200 +32,116 @@ interface AIToolsPanelProps {
 }
 
 export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChange }: AIToolsPanelProps): React.JSX.Element {
-  const [bgLoading, setBgLoading] = useState<boolean>(false)
-  const [bgProgress, setBgProgress] = useState<BgProgress | null>(null)
-  const [bgError, setBgError] = useState<string | null>(null)
+  const { running, cutout } = useAiJobs()
+  const { handlePortraitCrop } = usePortraitCrop(imageSrc, onApplyChange!)
+  /** One at a time: each of these replaces the photo */
+  const busy = running !== null
+  const isRunning = (kind: AiJobKind): boolean => running?.kind === kind
 
-  const [smartCropLoading, setSmartCropLoading] = useState<boolean>(false)
-  const [smartCropError, setSmartCropError] = useState<string | null>(null)
-  const [detectedCount, setDetectedCount] = useState<number | null>(null)
-
-  const {
-    handlePortraitCrop,
-    loading: portraitCropLoading,
-    error: portraitCropError,
-    faceCount: portraitFaceCount,
-  } = usePortraitCrop(imageSrc, onApplyChange!)
-
-  const [styleLoading, setStyleLoading] = useState<boolean>(false)
-  const [styleStatus, setStyleStatus] = useState<string | null>(null)
-  const [styleError, setStyleError] = useState<string | null>(null)
   const [styleStrength, setStyleStrength] = useState<number>(0.8)
+  const [denoiseStrength, setDenoiseStrength] = useState<number>(0.5)
 
   const [suggestions, setSuggestions] = useState<FilterSuggestion[] | null>(null)
   const [suggestLoading, setSuggestLoading] = useState<boolean>(false)
 
-  const [upscaleLoading, setUpscaleLoading] = useState<boolean>(false)
-  const [upscaleStatus, setUpscaleStatus] = useState<string | null>(null)
-  const [upscaleError, setUpscaleError] = useState<string | null>(null)
-
-  const [denoiseLoading, setDenoiseLoading] = useState<boolean>(false)
-  const [denoiseStrength, setDenoiseStrength] = useState<number>(0.5)
-  const [denoiseError, setDenoiseError] = useState<string | null>(null)
-
-  const [bgRemovedUrl, setBgRemovedUrl] = useState<string | null>(null)
-  const bgRemovedUrlRef = useRef<string | null>(null)
-
-  // Revoke previous blob URL when replaced or on unmount
-  useEffect(() => {
-    return () => {
-      if (bgRemovedUrlRef.current) URL.revokeObjectURL(bgRemovedUrlRef.current)
-    }
-  }, [])
   const [bgReplaceTab, setBgReplaceTab] = useState<'solid' | 'gradient' | 'scene' | 'blur'>('solid')
-  const [bgReplaceLoading, setBgReplaceLoading] = useState<boolean>(false)
   const [blurAmount, setBlurAmount] = useState<number>(20)
   const [customColor, setCustomColor] = useState<string>('#3b82f6')
-  const originalSrcRef = useRef<string | null>(imageSrc)
 
   const styleFileRef = useRef<HTMLInputElement>(null)
   const styleImages = useMemo(() => getStyleImages(), [])
 
-  const handleRemoveBackground = async (): Promise<void> => {
+  const handleRemoveBackground = (): void => {
     if (!imageSrc) return
-    originalSrcRef.current = imageSrc
-    setBgLoading(true)
-    setBgError(null)
-    setBgProgress({ key: 'loading', percent: 0 })
-    try {
-      const resultUrl = await removeBackground(imageSrc, (progress) => {
-        setBgProgress(progress)
-      })
-      if (bgRemovedUrlRef.current) URL.revokeObjectURL(bgRemovedUrlRef.current)
-      bgRemovedUrlRef.current = resultUrl
-      setBgRemovedUrl(resultUrl)
-      onImageReplace(await toDataUrl(resultUrl))
-    } catch (err: unknown) {
-      setBgError(err instanceof Error ? err.message : 'Background removal failed')
-    } finally {
-      setBgLoading(false)
-      setBgProgress(null)
-    }
+    void aiJobs.run(
+      'background',
+      ({ report }) => {
+        report('Loading...', 0)
+        return removeBackground(imageSrc, ({ key, percent }) => report(key, percent))
+      },
+      (result) => {
+        aiJobs.setCutout({ src: result, original: imageSrc, usedIn: [imageSrc, result] })
+        onImageReplace(result)
+      },
+    )
   }
 
-  const applyBgReplace = useCallback(async (type: string, value: string | GradientConfig | { id: string; name: string; colors: string[]; angle: number }) => {
-    if (!bgRemovedUrl) return
-    setBgReplaceLoading(true)
-    try {
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = rej; img.src = bgRemovedUrl })
-      const fgCanvas = document.createElement('canvas')
-      fgCanvas.width = img.naturalWidth
-      fgCanvas.height = img.naturalHeight
-      fgCanvas.getContext('2d')!.drawImage(img, 0, 0)
+  // Not for other photos, or ones changed since: the cut-out would undo those changes.
+  const canReplaceBackground = !!cutout && !!imageSrc && cutout.usedIn.includes(imageSrc)
 
-      let result: string
-      if (type === 'solid') {
-        result = replaceBackgroundSolid(fgCanvas, value as string)
-      } else if (type === 'gradient') {
-        result = replaceBackgroundGradient(fgCanvas, value as GradientConfig)
-      } else if (type === 'scene') {
-        result = replaceBackgroundScene(fgCanvas, value as { id: string; name: string; colors: string[]; angle: number })
-      } else {
-        result = await replaceBackgroundBlur(fgCanvas, originalSrcRef.current || '', blurAmount)
-      }
-      onImageReplace(result)
-    } catch {
-      setBgError('Background replacement failed')
-    } finally {
-      setBgReplaceLoading(false)
-    }
-  }, [bgRemovedUrl, blurAmount, onImageReplace])
-
-  const handleSmartCrop = async (): Promise<void> => {
-    if (!imageSrc) return
-    setSmartCropLoading(true)
-    setSmartCropError(null)
-    setDetectedCount(null)
-    try {
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      img.src = imageSrc
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve()
-        img.onerror = () => reject(new Error('Failed to load image for detection'))
-      })
-      const predictions = await detectSubjects(img)
-      if (predictions.length === 0) {
-        setSmartCropError('No subjects detected')
-        return
-      }
-      setDetectedCount(predictions.length)
-      const crop = computeSmartCrop(predictions, img.naturalWidth, img.naturalHeight)
-      if (crop) {
-        onApplyChange?.((s) => ({ ...s, customCrop: crop, cropRatio: 'custom' }))
-      }
-    } catch (err: unknown) {
-      setSmartCropError(err instanceof Error ? err.message : 'Detection failed')
-    } finally {
-      setSmartCropLoading(false)
-    }
+  const applyBgReplace = (type: 'solid' | 'gradient' | 'scene' | 'blur', value: string | GradientConfig | { id: string; name: string; colors: string[]; angle: number }): void => {
+    if (!cutout) return
+    void aiJobs.run(
+      'replace-background',
+      async ({ report }) => {
+        report('Applying...')
+        const subject = drawPhoto(await loadPhoto(cutout.src))
+        if (type === 'solid') return replaceBackgroundSolid(subject, value as string)
+        if (type === 'gradient') return replaceBackgroundGradient(subject, value as GradientConfig)
+        if (type === 'scene') return replaceBackgroundScene(subject, value as { id: string; name: string; colors: string[]; angle: number })
+        return replaceBackgroundBlur(subject, cutout.original, blurAmount)
+      },
+      (result) => {
+        aiJobs.setCutout({ ...cutout, usedIn: [...cutout.usedIn, result] })
+        onImageReplace(result)
+      },
+    )
   }
 
-  const handleStyleTransfer = async (styleUrl: string): Promise<void> => {
-    if (!imageSrc) return
-    setStyleLoading(true)
-    setStyleError(null)
-    setStyleStatus('Starting...')
-    try {
-      const resultUrl = await applyStyleTransfer(
-        imageSrc,
-        styleUrl,
-        styleStrength,
-        (status: string) => setStyleStatus(status)
-      )
-      onImageReplace(resultUrl)
-    } catch (err: unknown) {
-      setStyleError(err instanceof Error ? err.message : 'Style transfer failed')
-    } finally {
-      setStyleLoading(false)
-      setStyleStatus(null)
-    }
+  const applyCrop = (crop: EditState['customCrop']): void => {
+    if (crop) onApplyChange?.((s) => ({ ...s, customCrop: crop, cropRatio: 'custom' }))
   }
 
-  const handleCustomStyleUpload = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
+  const handleSmartCrop = (): void => {
+    if (!imageSrc) return
+    void aiJobs.run(
+      'smart-crop',
+      async () => {
+        const img = await loadPhoto(imageSrc)
+        const { predictions, facesOnly } = await detectSubjects(img, imageSrc)
+        if (predictions.length === 0) throw new Error('No subjects found, so the crop was not changed')
+        return { crop: computeSmartCrop(predictions, img.naturalWidth, img.naturalHeight), count: predictions.length, facesOnly }
+      },
+      ({ crop, count, facesOnly }) => {
+        applyCrop(crop)
+        const found = `${count} ${facesOnly ? 'face' : 'subject'}${count !== 1 ? 's' : ''} detected — crop applied`
+        return facesOnly ? `${found}. The object finder could not be downloaded, so only faces were used.` : found
+      },
+    )
+  }
+
+  const handleStyleTransfer = (style: string | File): void => {
+    if (!imageSrc) return
+    void aiJobs.run(
+      'style',
+      async ({ report }) => {
+        report('Starting...')
+        const url = typeof style === 'string' ? style : URL.createObjectURL(style)
+        try {
+          return await applyStyleTransfer(imageSrc, url, styleStrength, report)
+        } finally {
+          if (typeof style !== 'string') URL.revokeObjectURL(url)
+        }
+      },
+      (result) => { onImageReplace(result) },
+    )
+  }
+
+  const handleCustomStyleUpload = (e: ChangeEvent<HTMLInputElement>): void => {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
-    const url = URL.createObjectURL(file)
-    await handleStyleTransfer(url)
-    URL.revokeObjectURL(url)
+    if (file) handleStyleTransfer(file)
   }
 
-  const handleUpscale = async (): Promise<void> => {
-    if (!imageSrc) return
-    setUpscaleLoading(true)
-    setUpscaleError(null)
-    setUpscaleStatus('Preparing...')
-    try {
-      const result = await upscaleImage(imageSrc, setUpscaleStatus)
-      onImageReplace(result)
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Upscaling failed'
-      if (msg.includes('array length') || msg.includes('memory') || msg.includes('OOM')) {
-        setUpscaleError('Image too large to upscale. Try cropping or resizing first.')
-      } else {
-        setUpscaleError(msg)
-      }
-      setUpscaleStatus(null)
-    } finally {
-      setUpscaleLoading(false)
-    }
+  const handleUpscale = (): void => {
+    if (imageSrc) void aiJobs.run('upscale', (job) => upscaleImage(imageSrc, job), ({ src, width, height }) => {
+      onImageReplace(src)
+      return `Done. Your photo is now ${width}×${height}.`
+    })
   }
 
-  const handleDenoise = async (): Promise<void> => {
-    if (!imageSrc) return
-    setDenoiseLoading(true)
-    setDenoiseError(null)
-    try {
-      const result = await denoiseFromSrc(imageSrc, denoiseStrength, () => {})
-      onImageReplace(result)
-    } catch (e: unknown) {
-      setDenoiseError(e instanceof Error ? e.message : 'Denoise failed')
-    } finally {
-      setDenoiseLoading(false)
-    }
+  const handleDenoise = (): void => {
+    if (imageSrc) void aiJobs.run('denoise', (job) => denoisePhoto(imageSrc, denoiseStrength, job), (result) => { onImageReplace(result) })
   }
 
   const handleSuggestFilters = (): void => {
@@ -268,37 +171,18 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
         <div className="space-y-3">
           <button
             onClick={handleRemoveBackground}
-            disabled={bgLoading || !imageSrc}
+            disabled={busy || !imageSrc}
             className="w-full py-2.5 text-sm bg-purple-500/20 hover:bg-purple-500/30 text-purple-400 border border-purple-500/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {bgLoading ? 'Processing...' : 'Remove Background'}
+            {isRunning('background') ? 'Processing...' : 'Remove Background'}
           </button>
 
-          {bgProgress && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-400">{bgProgress.key}</span>
-                <span className="text-zinc-300">{bgProgress.percent}%</span>
-              </div>
-              <div className="h-1.5 bg-zinc-700 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-purple-500 rounded-full transition-all duration-300"
-                  style={{ width: `${bgProgress.percent}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {bgError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
-              {bgError}
-            </div>
-          )}
+          <JobStatus kind="background" />
         </div>
       </div>
 
       {/* Background Replacement */}
-      {bgRemovedUrl && (
+      {canReplaceBackground && (
         <div className="bg-zinc-900/80 rounded-xl p-4 border border-zinc-800">
           <h3 className="text-sm font-semibold text-zinc-300 mb-2">Replace Background</h3>
           <p className="text-[10px] text-zinc-500 mb-3">Choose a new background for your image.</p>
@@ -322,9 +206,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             ))}
           </div>
 
-          {bgReplaceLoading && (
-            <div className="flex items-center justify-center py-3 text-xs text-purple-400 animate-pulse">Applying...</div>
-          )}
+          <JobStatus kind="replace-background" />
 
           {bgReplaceTab === 'solid' && (
             <div className="space-y-2">
@@ -333,7 +215,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                   <button
                     key={c.id}
                     onClick={() => applyBgReplace('solid', c.color)}
-                    disabled={bgReplaceLoading}
+                    disabled={busy}
                     title={c.name}
                     className="w-full aspect-square rounded-lg border-2 border-zinc-700 hover:border-purple-500 transition-colors disabled:opacity-50"
                     style={{ backgroundColor: c.color }}
@@ -349,7 +231,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                 />
                 <button
                   onClick={() => applyBgReplace('solid', customColor)}
-                  disabled={bgReplaceLoading}
+                  disabled={busy}
                   className="flex-1 py-1.5 text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg transition-colors disabled:opacity-50"
                 >
                   Apply Custom Color
@@ -367,7 +249,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                   <button
                     key={g.id}
                     onClick={() => applyBgReplace('gradient', g.config)}
-                    disabled={bgReplaceLoading}
+                    disabled={busy}
                     title={g.name}
                     className="flex flex-col items-center gap-1 group disabled:opacity-50"
                   >
@@ -391,7 +273,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
                   <button
                     key={s.id}
                     onClick={() => applyBgReplace('scene', s)}
-                    disabled={bgReplaceLoading}
+                    disabled={busy}
                     title={s.name}
                     className="flex flex-col items-center gap-1 group disabled:opacity-50"
                   >
@@ -426,10 +308,10 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               </div>
               <button
                 onClick={() => applyBgReplace('blur', '')}
-                disabled={bgReplaceLoading}
+                disabled={busy}
                 className="w-full py-2 text-sm bg-purple-500/20 hover:bg-purple-500/30 text-purple-400 border border-purple-500/30 rounded-lg transition-colors disabled:opacity-50"
               >
-                {bgReplaceLoading ? 'Applying...' : 'Apply Blurred Background'}
+                {isRunning('replace-background') ? 'Applying...' : 'Apply Blurred Background'}
               </button>
             </div>
           )}
@@ -446,43 +328,23 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
         <div className="space-y-3">
           <button
             onClick={handleSmartCrop}
-            disabled={smartCropLoading || !imageSrc}
+            disabled={busy || !imageSrc}
             className="w-full py-2.5 text-sm bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-400 border border-indigo-500/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {smartCropLoading ? 'Detecting subjects...' : 'Smart Crop'}
+            {isRunning('smart-crop') ? 'Detecting subjects...' : 'Smart Crop'}
           </button>
 
-          {detectedCount !== null && (
-            <p className="text-xs text-emerald-400">
-              {detectedCount} subject{detectedCount !== 1 ? 's' : ''} detected — crop applied
-            </p>
-          )}
-
-          {smartCropError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
-              {smartCropError}
-            </div>
-          )}
+          <JobStatus kind="smart-crop" />
 
           <button
             onClick={handlePortraitCrop}
-            disabled={portraitCropLoading || !imageSrc}
+            disabled={busy || !imageSrc}
             className="w-full py-2.5 text-sm bg-rose-500/20 hover:bg-rose-500/30 text-rose-400 border border-rose-500/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {portraitCropLoading ? 'Detecting faces...' : 'Portrait Crop'}
+            {isRunning('portrait-crop') ? 'Detecting faces...' : 'Portrait Crop'}
           </button>
 
-          {portraitFaceCount !== null && (
-            <p className="text-xs text-emerald-400">
-              {portraitFaceCount} face{portraitFaceCount !== 1 ? 's' : ''} detected — crop applied
-            </p>
-          )}
-
-          {portraitCropError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
-              {portraitCropError}
-            </div>
-          )}
+          <JobStatus kind="portrait-crop" />
         </div>
       </div>
 
@@ -507,7 +369,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               value={styleStrength}
               onChange={(e: ChangeEvent<HTMLInputElement>) => setStyleStrength(Number(e.target.value))}
               className="w-full accent-indigo-500"
-              disabled={styleLoading}
+              disabled={busy}
             />
           </div>
 
@@ -516,7 +378,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
               <button
                 key={preset.id}
                 onClick={() => handleStyleTransfer(styleImages[preset.id])}
-                disabled={styleLoading || !imageSrc}
+                disabled={busy || !imageSrc}
                 className="group relative overflow-hidden rounded-lg border border-zinc-700 hover:border-indigo-500/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <img
@@ -541,25 +403,14 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             />
             <button
               onClick={() => styleFileRef.current?.click()}
-              disabled={styleLoading || !imageSrc}
+              disabled={busy || !imageSrc}
               className="w-full py-2 text-sm bg-zinc-700 hover:bg-zinc-600 text-zinc-300 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Upload Custom Style
             </button>
           </div>
 
-          {styleStatus && (
-            <div className="flex items-center gap-2 bg-indigo-500/10 rounded-lg p-2 border border-indigo-500/20">
-              <div className="w-3 h-3 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin shrink-0" />
-              <span className="text-xs text-indigo-400">{styleStatus}</span>
-            </div>
-          )}
-
-          {styleError && (
-            <div className="text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">
-              {styleError}
-            </div>
-          )}
+          <JobStatus kind="style" />
         </div>
       </div>
 
@@ -571,20 +422,12 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
         </p>
         <button
           onClick={handleUpscale}
-          disabled={upscaleLoading || !imageSrc}
+          disabled={busy || !imageSrc}
           className="w-full py-2.5 text-sm bg-blue-500/20 hover:bg-blue-500/30 text-blue-400 border border-blue-500/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {upscaleLoading ? 'Upscaling...' : 'Upscale 2x'}
+          {isRunning('upscale') ? 'Upscaling...' : 'Upscale 2x'}
         </button>
-        {upscaleStatus && (
-          <div className="mt-2 flex items-center gap-2 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
-            {upscaleLoading && <div className="w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0" />}
-            <span className="text-xs text-blue-400">{upscaleStatus}</span>
-          </div>
-        )}
-        {upscaleError && (
-          <div className="mt-2 text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">{upscaleError}</div>
-        )}
+        <JobStatus kind="upscale" canCancel />
       </div>
 
       {/* Denoise */}
@@ -606,19 +449,17 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
             value={denoiseStrength}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setDenoiseStrength(Number(e.target.value))}
             className="w-full accent-cyan-500"
-            disabled={denoiseLoading}
+            disabled={busy}
           />
         </div>
         <button
           onClick={handleDenoise}
-          disabled={denoiseLoading || !imageSrc}
+          disabled={busy || !imageSrc}
           className="w-full py-2.5 text-sm bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400 border border-cyan-500/30 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {denoiseLoading ? 'Processing...' : 'Reduce Noise'}
+          {isRunning('denoise') ? 'Processing...' : 'Reduce Noise'}
         </button>
-        {denoiseError && (
-          <div className="mt-2 text-xs text-red-400 bg-red-500/10 rounded-lg p-2 border border-red-500/20">{denoiseError}</div>
-        )}
+        <JobStatus kind="denoise" canCancel />
       </div>
 
       {/* Filter Suggestions */}

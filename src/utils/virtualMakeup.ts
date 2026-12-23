@@ -6,6 +6,7 @@
  */
 
 import { blurCanvas } from './blur'
+import type { EffectScale } from './effectScale'
 import { FACE_REGIONS } from './faceMesh'
 import type { FaceKeypoint, MakeupSettings, MakeupItem } from '../types'
 
@@ -45,7 +46,7 @@ function drawRegion(ctx: CanvasRenderingContext2D, keypoints: FaceKeypoint[], in
   ctx.fill()
 }
 
-function applyLipstick(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number): void {
+function applyLipstick(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number, { unit }: EffectScale): void {
   if (opacity <= 0) return
 
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
@@ -58,7 +59,7 @@ function applyLipstick(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
   octx.fillStyle = `rgba(${r},${g},${b},1)`
   drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.lips)
 
-  const feathered = blurCanvas(overlay, 3)
+  const feathered = blurCanvas(overlay, 3 * unit)
 
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'
@@ -72,7 +73,7 @@ function applyLipstick(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
   ctx.globalAlpha = 1
 }
 
-function applyBlush(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number): void {
+function applyBlush(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number, { unit }: EffectScale): void {
   if (opacity <= 0) return
 
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
@@ -86,7 +87,7 @@ function applyBlush(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: Face
   drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.leftCheek)
   drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.rightCheek)
 
-  const feathered = blurCanvas(overlay, 15)
+  const feathered = blurCanvas(overlay, 15 * unit)
 
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'
@@ -95,7 +96,7 @@ function applyBlush(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: Face
   ctx.globalAlpha = 1
 }
 
-function applyEyeliner(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number): void {
+function applyEyeliner(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number, { unit, photoWidth }: EffectScale): void {
   if (opacity <= 0) return
 
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
@@ -106,7 +107,7 @@ function applyEyeliner(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
   const octx = overlay.getContext('2d') as OffscreenCanvasRenderingContext2D
 
   octx.strokeStyle = `rgba(${r},${g},${b},1)`
-  octx.lineWidth = Math.max(1, canvas.width * 0.002)
+  octx.lineWidth = Math.max(1, photoWidth * 0.002) * unit
   octx.lineCap = 'round'
   octx.lineJoin = 'round'
 
@@ -123,14 +124,14 @@ function applyEyeliner(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
     octx.stroke()
   }
 
-  const feathered = blurCanvas(overlay, 1)
+  const feathered = blurCanvas(overlay, unit)
 
   ctx.globalAlpha = alpha
   ctx.drawImage(feathered, 0, 0)
   ctx.globalAlpha = 1
 }
 
-function applyEyeshadow(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number): void {
+function applyEyeshadow(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], color: string, opacity: number, { unit }: EffectScale): void {
   if (opacity <= 0) return
 
   const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
@@ -160,7 +161,7 @@ function applyEyeshadow(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: 
     octx.fill()
   }
 
-  const feathered = blurCanvas(overlay, 8)
+  const feathered = blurCanvas(overlay, 8 * unit)
 
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'
@@ -173,7 +174,7 @@ function applyEyeshadow(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: 
  * Apply all makeup effects to a canvas using pre-detected keypoints.
  * Does NOT call face detection — caller provides keypoints.
  */
-export function applyMakeupToCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], settings: MakeupSettings): void {
+export function applyMakeupToCanvas(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: FaceKeypoint[], settings: MakeupSettings, scale: EffectScale): void {
   const {
     lipstick = { color: '#cc3355', opacity: 0 },
     blush = { color: '#e88899', opacity: 0 },
@@ -181,10 +182,10 @@ export function applyMakeupToCanvas(canvas: HTMLCanvasElement | OffscreenCanvas,
     eyeshadow = { color: '#886699', opacity: 0 },
   } = settings
 
-  if (lipstick.opacity > 0) applyLipstick(canvas, keypoints, lipstick.color, lipstick.opacity)
-  if (blush.opacity > 0) applyBlush(canvas, keypoints, blush.color, blush.opacity)
-  if (eyeliner.opacity > 0) applyEyeliner(canvas, keypoints, eyeliner.color, eyeliner.opacity)
-  if (eyeshadow.opacity > 0) applyEyeshadow(canvas, keypoints, eyeshadow.color, eyeshadow.opacity)
+  if (lipstick.opacity > 0) applyLipstick(canvas, keypoints, lipstick.color, lipstick.opacity, scale)
+  if (blush.opacity > 0) applyBlush(canvas, keypoints, blush.color, blush.opacity, scale)
+  if (eyeliner.opacity > 0) applyEyeliner(canvas, keypoints, eyeliner.color, eyeliner.opacity, scale)
+  if (eyeshadow.opacity > 0) applyEyeshadow(canvas, keypoints, eyeshadow.color, eyeshadow.opacity, scale)
 }
 
 export const MAKEUP_PRESETS: Record<string, MakeupPreset> = {

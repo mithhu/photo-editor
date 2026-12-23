@@ -1,4 +1,5 @@
 import { removeBackground as imglyRemoveBackground } from '@imgly/background-removal'
+import { blobToDataUrl } from './photoCanvas'
 
 interface BackgroundRemovalProgress {
   key: string
@@ -7,6 +8,7 @@ interface BackgroundRemovalProgress {
   percent: number
 }
 
+/** The cut-out as a data URL: unlike an object URL it needs no cleaning up, and undo and autosave can keep it. */
 export async function removeBackground(
   imageSrc: string,
   onProgress?: (progress: BackgroundRemovalProgress) => void
@@ -18,8 +20,7 @@ export async function removeBackground(
   }
 
   try {
-    const blob = await imglyRemoveBackground(imageSrc, config)
-    return URL.createObjectURL(blob)
+    return await blobToDataUrl(await imglyRemoveBackground(imageSrc, config))
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
     throw new Error(`Background removal failed: ${message}`)

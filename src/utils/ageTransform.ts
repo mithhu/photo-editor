@@ -10,75 +10,34 @@
  */
 
 import type { FaceKeypoint, AgeTransformSettings } from '../types'
+import { blurCanvas, boxBlur } from './blur'
+import { tunedRadius, type EffectScale } from './effectScale'
 import { FACE_REGIONS } from './faceMesh'
+import { computeFaceEllipse } from './faceReshape'
+import { warpPixels } from './warp'
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v
-}
-
-function sampleBilinear(
-  data: Uint8ClampedArray,
-  w: number,
-  h: number,
-  fx: number,
-  fy: number
-): [number, number, number, number] {
-  const x0 = clamp(Math.floor(fx), 0, w - 1)
-  const y0 = clamp(Math.floor(fy), 0, h - 1)
-  const x1 = Math.min(x0 + 1, w - 1)
-  const y1 = Math.min(y0 + 1, h - 1)
-  const dx = fx - x0
-  const dy = fy - y0
-
-  const i00 = (y0 * w + x0) * 4
-  const i10 = (y0 * w + x1) * 4
-  const i01 = (y1 * w + x0) * 4
-  const i11 = (y1 * w + x1) * 4
-
-  const w00 = (1 - dx) * (1 - dy)
-  const w10 = dx * (1 - dy)
-  const w01 = (1 - dx) * dy
-  const w11 = dx * dy
-
-  return [
-    data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11,
-    data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11,
-    data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11,
-    data[i00 + 3] * w00 + data[i10 + 3] * w10 + data[i01 + 3] * w01 + data[i11 + 3] * w11,
-  ]
 }
 
 function dist(a: FaceKeypoint, b: FaceKeypoint): number {
   return Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
 }
 
-function computeFaceEllipse(keypoints: FaceKeypoint[]): { cx: number; cy: number; rx: number; ry: number } | null {
-  const oval = FACE_REGIONS.faceOval.map(i => keypoints[i]).filter(Boolean)
-  if (oval.length < 10) return null
-
-  let cx = 0, cy = 0
-  oval.forEach(p => { cx += p.x; cy += p.y })
-  cx /= oval.length
-  cy /= oval.length
-
-  let maxRx = 0, maxRy = 0
-  oval.forEach(p => {
-    maxRx = Math.max(maxRx, Math.abs(p.x - cx))
-    maxRy = Math.max(maxRy, Math.abs(p.y - cy))
-  })
-
-  return { cx, cy, rx: maxRx, ry: maxRy }
+/** Edges as soft as if they had been drawn on the reduced photo and enlarged */
+function softenAt(canvas: HTMLCanvasElement, unit: number): HTMLCanvasElement | OffscreenCanvas {
+  return unit > 1 ? blurCanvas(canvas, unit * 0.5) : canvas
 }
 
 /* ── Skin mask helpers ─────────────────────────────────────────────── */
 
 function buildSkinMask(
-  ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   keypoints: FaceKeypoint[],
-): Uint8Array {
-  const mask = new Uint8Array(w * h)
+  unit: number
+): Float32Array {
+  const mask = new Float32Array(w * h)
 
   const off = document.createElement('canvas')
   off.width = w
@@ -108,10 +67,8 @@ function buildSkinMask(
     oCtx.fill()
   }
 
-  const oData = oCtx.getImageData(0, 0, w, h).data
-  for (let i = 0; i < w * h; i++) {
-    mask[i] = oData[i * 4 + 3] > 128 ? 1 : 0
-  }
+  const oData = softenAt(off, unit).getContext('2d')!.getImageData(0, 0, w, h).data
+  for (let i = 0; i < w * h; i++) mask[i] = oData[i * 4 + 3] / 255
   return mask
 }
 
@@ -237,7 +194,8 @@ function computeFaceFrontalityFactor(keypoints: FaceKeypoint[]): number {
 function drawWrinkleLines(
   ctx: CanvasRenderingContext2D,
   keypoints: FaceKeypoint[],
-  strength: number
+  strength: number,
+  unit: number
 ): void {
   // Reduce wrinkle intensity proportionally when face is turned
   const frontality = computeFaceFrontalityFactor(keypoints)
@@ -247,7 +205,7 @@ function drawWrinkleLines(
 
   ctx.save()
   ctx.strokeStyle = `rgba(0,0,0,${clamp(alpha, 0, 0.4)})`
-  ctx.lineWidth = 1.5
+  ctx.lineWidth = 1.5 * unit
   ctx.lineCap = 'round'
 
   // Forehead wrinkles: horizontal wavy lines between top of head (10) and eyebrows
@@ -260,7 +218,7 @@ function drawWrinkleLines(
 
     const browMidY = (leftBrow.y + rightBrow.y) / 2
     const foreheadH = browMidY - topPt.y
-    if (foreheadH > 5) {
+    if (foreheadH > 5 * unit) {
       const lineCount = Math.min(4, Math.max(2, Math.round(3 * effectiveStrength)))
       for (let i = 0; i < lineCount; i++) {
         const t = (i + 1) / (lineCount + 1)
@@ -332,7 +290,7 @@ function drawWrinkleLines(
     bottomPts.sort((a, b) => a.x - b.x)
 
     // Offset slightly below
-    const offset = 3 * effectiveStrength
+    const offset = 3 * effectiveStrength * unit
     ctx.beginPath()
     ctx.moveTo(bottomPts[0].x, bottomPts[0].y + offset)
     for (let i = 1; i < bottomPts.length; i++) {
@@ -340,7 +298,7 @@ function drawWrinkleLines(
       const cur = bottomPts[i]
       ctx.quadraticCurveTo(
         (prev.x + cur.x) / 2,
-        (prev.y + cur.y) / 2 + offset + 1,
+        (prev.y + cur.y) / 2 + offset + unit,
         cur.x,
         cur.y + offset
       )
@@ -353,14 +311,31 @@ function drawWrinkleLines(
 
 /* ── Aging: skin texture (noise + desaturate) ──────────────────────── */
 
+/** Random values from -1 to 1 with grains of `size` pixels, so they stay visible at any resolution. */
+function createNoise(width: number, height: number, size: number): (x: number, y: number) => number {
+  const columns = Math.ceil(width / size) + 1
+  const grid = Float32Array.from({ length: columns * (Math.ceil(height / size) + 1) }, () => Math.random() * 2 - 1)
+  return (x, y) => {
+    const gx = x / size, gy = y / size
+    const x0 = Math.floor(gx), y0 = Math.floor(gy)
+    const tx = gx - x0, ty = gy - y0
+    const i = y0 * columns + x0
+    const top = grid[i] * (1 - tx) + grid[i + 1] * tx
+    const bottom = grid[i + columns] * (1 - tx) + grid[i + columns + 1] * tx
+    return top * (1 - ty) + bottom * ty
+  }
+}
+
 function applySkinTexture(
   imageData: ImageData,
-  skinMask: Uint8Array,
-  strength: number
+  skinMask: Float32Array,
+  strength: number,
+  unit: number
 ): void {
   const { data, width, height } = imageData
   const noiseAmp = 12 * strength
   const desatAmount = clamp(strength * 0.25, 0, 0.5)
+  const noiseAt = createNoise(width, height, unit)
 
   for (let i = 0; i < width * height; i++) {
     if (!skinMask[i]) continue
@@ -371,7 +346,7 @@ function applySkinTexture(
     let b = data[idx + 2]
 
     // Brightness noise
-    const noise = (Math.random() - 0.5) * 2 * noiseAmp
+    const noise = noiseAt(i % width, Math.floor(i / width)) * noiseAmp
     r = clamp(r + noise, 0, 255)
     g = clamp(g + noise, 0, 255)
     b = clamp(b + noise, 0, 255)
@@ -382,9 +357,10 @@ function applySkinTexture(
     g = g + (gray - g) * desatAmount
     b = b + (gray - b) * desatAmount
 
-    data[idx] = clamp(Math.round(r), 0, 255)
-    data[idx + 1] = clamp(Math.round(g), 0, 255)
-    data[idx + 2] = clamp(Math.round(b), 0, 255)
+    const m = skinMask[i]
+    data[idx] = Math.round(data[idx] + (r - data[idx]) * m)
+    data[idx + 1] = Math.round(data[idx + 1] + (g - data[idx + 1]) * m)
+    data[idx + 2] = Math.round(data[idx + 2] + (b - data[idx + 2]) * m)
   }
 }
 
@@ -462,38 +438,19 @@ function applyHairGrey(
 
 function applySkinSmooth(
   imageData: ImageData,
-  skinMask: Uint8Array,
-  strength: number
+  skinMask: Float32Array,
+  strength: number,
+  unit: number
 ): void {
   const { data, width, height } = imageData
-  const radius = clamp(Math.round(2 + strength), 2, 4)
+  const radius = tunedRadius(clamp(Math.round(2 + strength), 2, 4), unit)
   const brighten = clamp(strength * 8, 0, 15)
+  const smooth = new Uint8ClampedArray(data)
+  boxBlur(smooth, width, height, radius)
 
-  // Copy source for reading
-  const src = new Uint8ClampedArray(data)
-
-  for (let y = radius; y < height - radius; y++) {
-    for (let x = radius; x < width - radius; x++) {
-      const pi = y * width + x
-      if (!skinMask[pi]) continue
-
-      let sumR = 0, sumG = 0, sumB = 0, count = 0
-
-      for (let dy = -radius; dy <= radius; dy++) {
-        for (let dx = -radius; dx <= radius; dx++) {
-          const si = ((y + dy) * width + (x + dx)) * 4
-          sumR += src[si]
-          sumG += src[si + 1]
-          sumB += src[si + 2]
-          count++
-        }
-      }
-
-      const di = pi * 4
-      data[di] = clamp(Math.round(sumR / count + brighten), 0, 255)
-      data[di + 1] = clamp(Math.round(sumG / count + brighten), 0, 255)
-      data[di + 2] = clamp(Math.round(sumB / count + brighten), 0, 255)
-    }
+  for (let p = 0; p < skinMask.length; p++) {
+    if (!skinMask[p]) continue
+    for (let i = p * 4; i < p * 4 + 3; i++) data[i] = Math.round(data[i] + (Math.min(255, smooth[i] + brighten) - data[i]) * skinMask[p])
   }
 }
 
@@ -603,7 +560,7 @@ function buildTighterJawline(
 
 function applyColorBoost(
   imageData: ImageData,
-  skinMask: Uint8Array,
+  skinMask: Float32Array,
   strength: number
 ): void {
   const { data, width, height } = imageData
@@ -624,9 +581,10 @@ function applyColorBoost(
     g = clamp(g + (g - gray) * satBoost + warmth * 0.4, 0, 255)
     b = clamp(b + (b - gray) * satBoost, 0, 255)
 
-    data[idx] = Math.round(r)
-    data[idx + 1] = Math.round(g)
-    data[idx + 2] = Math.round(b)
+    const m = skinMask[i]
+    data[idx] = Math.round(data[idx] + (r - data[idx]) * m)
+    data[idx + 1] = Math.round(data[idx + 1] + (g - data[idx + 1]) * m)
+    data[idx + 2] = Math.round(data[idx + 2] + (b - data[idx + 2]) * m)
   }
 }
 
@@ -635,7 +593,8 @@ function applyColorBoost(
 export function applyAgeTransform(
   canvas: HTMLCanvasElement,
   keypoints: FaceKeypoint[],
-  settings: AgeTransformSettings
+  settings: AgeTransformSettings,
+  scale: EffectScale
 ): HTMLCanvasElement | null {
   if (settings.offset === 0) return null
 
@@ -683,45 +642,27 @@ export function applyAgeTransform(
 
   // Apply displacement field via bilinear sampling
   const srcImageData = wCtx.getImageData(0, 0, width, height)
-  const sd = srcImageData.data
-  const dstImageData = new ImageData(new Uint8ClampedArray(sd), width, height)
-  const dd = dstImageData.data
-
-  let hasDisplacement = false
-  for (let y = by0; y <= by1; y++) {
-    for (let x = bx0; x <= bx1; x++) {
-      const li = ((y - by0) * bw + (x - bx0)) * 2
-      const dx = dispXY[li]
-      const dy = dispXY[li + 1]
-      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue
-
-      hasDisplacement = true
-      const srcX = clamp(x - dx, 0, width - 1)
-      const srcY = clamp(y - dy, 0, height - 1)
-
-      const [r, g, b, a] = sampleBilinear(sd, width, height, srcX, srcY)
-      const di = (y * width + x) * 4
-      dd[di] = r
-      dd[di + 1] = g
-      dd[di + 2] = b
-      dd[di + 3] = a
-    }
-  }
-
-  if (hasDisplacement) {
+  const dstImageData = new ImageData(new Uint8ClampedArray(srcImageData.data), width, height)
+  if (warpPixels(srcImageData.data, dstImageData.data, width, height, { x: bx0, y: by0, width: bw, height: bh, offsets: dispXY })) {
     wCtx.putImageData(dstImageData, 0, 0)
   }
 
   // Build skin mask for pixel-level effects
-  const skinMask = buildSkinMask(wCtx, width, height, keypoints)
+  const skinMask = buildSkinMask(width, height, keypoints, scale.unit)
 
   if (isAging) {
-    // Wrinkle lines (drawn on canvas context)
-    drawWrinkleLines(wCtx, keypoints, absStrength)
+    const lines = document.createElement('canvas')
+    lines.width = width
+    lines.height = height
+    drawWrinkleLines(lines.getContext('2d')!, keypoints, absStrength, scale.unit)
+    // Only on the photo itself, not where a background was removed
+    wCtx.globalCompositeOperation = 'source-atop'
+    wCtx.drawImage(softenAt(lines, scale.unit), 0, 0)
+    wCtx.globalCompositeOperation = 'source-over'
 
     // Skin texture noise + desaturation
     const texData = wCtx.getImageData(0, 0, width, height)
-    applySkinTexture(texData, skinMask, absStrength)
+    applySkinTexture(texData, skinMask, absStrength, scale.unit)
 
     // Hair greying (offset >= 20 means ageStrength >= 0.5 at 100% intensity)
     if (settings.offset >= 20) {
@@ -733,7 +674,7 @@ export function applyAgeTransform(
   } else {
     // De-aging: smooth skin, boost color
     const smoothData = wCtx.getImageData(0, 0, width, height)
-    applySkinSmooth(smoothData, skinMask, absStrength)
+    applySkinSmooth(smoothData, skinMask, absStrength, scale.unit)
     applyColorBoost(smoothData, skinMask, absStrength)
     wCtx.putImageData(smoothData, 0, 0)
   }

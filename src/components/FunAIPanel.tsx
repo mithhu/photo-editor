@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react'
+import { FaceToolsNotice } from './FaceToolsNotice'
 import { Slider } from './Slider'
 import type { EditState, EmotionType, EmotionSettings, AgeTransformSettings, CelebrityMatch, FaceKeypoint } from '../types'
 
@@ -108,6 +109,8 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
           <span className="text-xs text-purple-400 animate-pulse">Processing...</span>
         )}
       </div>
+
+      <FaceToolsNotice />
 
       <div className="flex gap-1 mb-4">
         {tabs.map(tab => (

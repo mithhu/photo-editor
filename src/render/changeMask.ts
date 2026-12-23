@@ -1,11 +1,12 @@
 /**
- * Face effects run on a reduced copy of the photo. Keeping only the pixels they
- * changed lets everything else stay at the photo's full resolution.
+ * Face effects may run on a reduced copy of the face. Keeping only the pixels
+ * they changed lets everything else stay at the photo's full resolution.
  */
+import type { EffectScale } from '../utils/effectScale'
 
 /** Smaller differences are rounding noise */
 const THRESHOLD = 2
-/** Pixels kept fully covered around a change, then faded out, so there are no seams */
+/** Pixels kept fully covered around a change, then faded out, so there are no seams. Scaled with the photo. */
 const GROW = 2
 const FEATHER = 3
 
@@ -55,15 +56,35 @@ function blurLines(values: Float32Array, lines: number, length: number, lineStep
   }
 }
 
+/** How far apart changes can be and still count as one, at the size effects are tuned for */
+function gapSize({ photoWidth, photoHeight }: EffectScale): number {
+  return Math.max(GROW + FEATHER, Math.round(Math.max(photoWidth, photoHeight) * 0.012))
+}
+
+/** Unchanged pixels needed around the effects so that the mask can fade out, in photo pixels reduced as in EffectScale */
+export function maskMargin(scale: EffectScale): number {
+  return GROW + FEATHER * 2 + gapSize(scale) + 2
+}
+
 /**
- * Rewrite the alpha of `after` so that it can be drawn over the original photo:
+ * Rewrite the alpha of `after` so that it can be blended into the original photo:
  * covered where it differs from `before`, transparent elsewhere. Both are RGBA.
+ *
+ * On a cut-out the result can have less in it than the photo, such as the old
+ * outline of a slimmed face. Then this returns what to take away first, as RGBA
+ * pixels; for solid photos, drawing `after` on top is enough and it returns null.
  */
-export function writeChangeMask(before: Uint8ClampedArray, after: Uint8ClampedArray, width: number, height: number): void {
+export function writeChangeMask(
+  before: Uint8ClampedArray,
+  after: Uint8ClampedArray,
+  width: number,
+  height: number,
+  scale: EffectScale = { unit: 1, photoWidth: width, photoHeight: height },
+): Uint8ClampedArray | null {
   const mask = new Uint8Array(width * height)
-  const opaque = new Uint8Array(width * height)
+  let solid = true
   for (let p = 0, i = 0; p < mask.length; p++, i += 4) {
-    opaque[p] = before[i + 3] === 255 ? 1 : 0
+    if (before[i + 3] < 255) solid = false
     for (let c = 0; c < 4; c++) {
       if (Math.abs(after[i + c] - before[i + c]) >= THRESHOLD) mask[p] = 1
     }
@@ -71,16 +92,19 @@ export function writeChangeMask(before: Uint8ClampedArray, after: Uint8ClampedAr
 
   // Growing further than needed and shrinking back closes small gaps. Otherwise
   // the unmoved photo would show through inside a reshaped area.
-  const gap = Math.max(GROW + FEATHER, Math.round(Math.max(width, height) * 0.012))
-  grow(mask, width, height, GROW + FEATHER + gap)
+  const feather = Math.max(1, Math.round(FEATHER * scale.unit))
+  const gap = Math.round(gapSize(scale) * scale.unit)
+  grow(mask, width, height, Math.round(GROW * scale.unit) + feather + gap)
   shrink(mask, width, height, gap)
   const cover = Float32Array.from(mask)
-  blurLines(cover, height, width, width, 1, FEATHER)
-  blurLines(cover, width, height, 1, width, FEATHER)
+  blurLines(cover, height, width, width, 1, feather)
+  blurLines(cover, width, height, 1, width, feather)
 
-  // Drawing over see-through pixels would make them more solid, so stay clear of them.
-  shrink(opaque, width, height, 1)
+  const remove = solid ? null : new Uint8ClampedArray(after.length)
   for (let p = 0; p < mask.length; p++) {
-    after[p * 4 + 3] = opaque[p] ? Math.round(after[p * 4 + 3] * cover[p]) : 0
+    const i = p * 4 + 3
+    if (remove) remove[i] = Math.round(255 * cover[p])
+    after[i] = Math.round(after[i] * cover[p])
   }
+  return remove
 }

@@ -1,20 +1,5 @@
-import type { BlazeFaceModel, NormalizedFace } from '@tensorflow-models/blazeface'
-
-let model: BlazeFaceModel | null = null
-
-async function loadModel(): Promise<BlazeFaceModel> {
-  if (!model) {
-    const tf = await import('@tensorflow/tfjs')
-    await tf.ready()
-    const blazeface = await import('@tensorflow-models/blazeface')
-    try {
-      model = await blazeface.load()
-    } catch (e: unknown) {
-      throw new Error(`BlazeFace model failed to load: ${e instanceof Error ? e.message : String(e)}. Check your network connection.`)
-    }
-  }
-  return model
-}
+import type { DetectedFace } from '../types'
+import { getFaces } from './beautyPipeline'
 
 export interface FaceBox {
   topLeft: [number, number]
@@ -28,35 +13,22 @@ interface CropRegion {
   h: number
 }
 
-function toPoint(corner: NormalizedFace['topLeft']): [number, number] {
-  if (Array.isArray(corner)) return corner
-  const [x, y] = corner.dataSync()
-  return [x, y]
+/** Box around each face, from the hairline to the chin */
+export function boxesFromFaces(faces: DetectedFace[]): FaceBox[] {
+  return faces.map(({ keypoints }) => {
+    const xs = keypoints.map((kp) => kp.x)
+    const ys = keypoints.map((kp) => kp.y)
+    return { topLeft: [Math.min(...xs), Math.min(...ys)], bottomRight: [Math.max(...xs), Math.max(...ys)] }
+  })
 }
 
-export async function detectFaces(imageSrcOrElement: string | HTMLImageElement): Promise<FaceBox[]> {
-  let img: HTMLImageElement
-  if (imageSrcOrElement instanceof HTMLImageElement) {
-    img = imageSrcOrElement
-    if (!img.complete || !img.naturalWidth) {
-      await new Promise<void>((resolve, reject) => {
-        img.onload = () => resolve()
-        img.onerror = () => reject(new Error('Failed to load image for face detection'))
-      })
-    }
-  } else {
-    img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.src = imageSrcOrElement
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve()
-      img.onerror = () => reject(new Error('Failed to load image for face detection'))
-    })
+/** Faces in photo pixels. `cacheKey` identifies the photo, as in getFaces. */
+export async function detectFaces(img: HTMLImageElement, cacheKey: string): Promise<FaceBox[]> {
+  try {
+    return boxesFromFaces(await getFaces(img, cacheKey))
+  } catch {
+    throw new Error('The face finder could not load. Check your connection and try again.')
   }
-
-  const m = await loadModel()
-  const faces = await m.estimateFaces(img, false, false, true)
-  return faces.map((f) => ({ topLeft: toPoint(f.topLeft), bottomRight: toPoint(f.bottomRight) }))
 }
 
 const PORTRAIT_RATIO_3_4: number = 3 / 4

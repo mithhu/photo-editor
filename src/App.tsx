@@ -9,7 +9,10 @@ import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
 import { hasEdits } from './state/history'
 import type { Project } from './state/projectStore'
 import { openPhoto, toDataUrl } from './utils/openPhoto'
+import { useFaceToolsRecovery } from './hooks/useFaceTools'
+import { aiJobs } from './state/aiJobs'
 import { analyzeAndEnhance } from './utils/autoEnhance'
+import { loadFaceMesh } from './utils/faceMesh'
 import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
 import { OnboardingTour } from './components/OnboardingTour'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
@@ -132,11 +135,14 @@ export default function App() {
 
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
+  const faceToolsRecovery = useFaceToolsRecovery()
   const [showTour, setShowTour] = useState<boolean>(false)
 
   const handleTourComplete = useCallback(() => setShowTour(false), [])
 
   const { saveState, savedProject, dismissSavedProject, clear } = useProjectSave(imageSrc, originalImageSrc, editState)
+
+  useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
 
   useEffect(() => {
     if (!imageSrc) {
@@ -144,7 +150,7 @@ export default function App() {
       return
     }
     let stale = false
-    import('./utils/faceMesh').then(m => m.loadFaceMesh())
+    loadFaceMesh().catch(() => undefined)
     const img = new Image()
     img.onload = () => {
       import('./utils/beautyPipeline').then(m => {
@@ -156,7 +162,7 @@ export default function App() {
     }
     img.src = imageSrc
     return () => { stale = true }
-  }, [imageSrc])
+  }, [imageSrc, faceToolsRecovery])
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -281,6 +287,8 @@ export default function App() {
     setOpenMessage(null)
     openImage(null)
     clear()
+    // Remembered faces are filed under the photo's data, which would stay in memory
+    import('./utils/beautyPipeline').then((m) => m.invalidateFaceCache()).catch(() => undefined)
   }
 
   const handleRestore = (): void => {

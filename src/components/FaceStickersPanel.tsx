@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import { FACE_STICKER_CATEGORIES, type FaceStickerDef } from '../data/faceStickers'
+import { FaceToolsNotice } from './FaceToolsNotice'
 import type { FaceKeypoint, FaceStickerInstance, EditState } from '../types'
 
 interface FaceStickersPanelProps {
@@ -65,6 +66,8 @@ export function FaceStickersPanel({ faceStickers, faceKeypoints, onUpdate }: Fac
           </button>
         )}
       </div>
+
+      <FaceToolsNotice />
 
       {!hasFace && (
         <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-lg p-2.5">
