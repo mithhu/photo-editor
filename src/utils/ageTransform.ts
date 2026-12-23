@@ -10,10 +10,12 @@
  */
 
 import type { FaceKeypoint, AgeTransformSettings } from '../types'
+import { createSkinMask, smoothingFor } from './beautyFilters'
 import { blurCanvas, boxBlur } from './blur'
 import { tunedRadius, type EffectScale } from './effectScale'
 import { FACE_REGIONS } from './faceMesh'
 import { computeFaceEllipse } from './faceReshape'
+import { findHair, hairAt } from './hairMask'
 import { warpPixels } from './warp'
 
 function clamp(v: number, min: number, max: number): number {
@@ -372,65 +374,19 @@ function applyHairGrey(
   keypoints: FaceKeypoint[],
   strength: number
 ): void {
-  const { data, width } = imageData
-
-  // Build a mask for the hair region above the forehead
-  const topIndices = [10, 338, 297, 332, 284]
-  const topPts = topIndices.map(i => keypoints[i]).filter(Boolean)
-  if (topPts.length < 3) return
-
-  // Use face oval to get accurate face width for bounding the hair region
   const ellipse = computeFaceEllipse(keypoints)
-  if (!ellipse) return
+  if (!ellipse || strength <= 0) return
+  const { data, width, height } = imageData
+  const hair = findHair(data, width, height, keypoints, ellipse)
+  if (!hair) return
 
-  let minTopY = Infinity, maxTopX = -Infinity, minTopX = Infinity
-  topPts.forEach(p => {
-    minTopY = Math.min(minTopY, p.y)
-    maxTopX = Math.max(maxTopX, p.x)
-    minTopX = Math.min(minTopX, p.x)
-  })
-
-  // Hair region: above forehead, horizontally constrained to face oval width
-  const faceHalfW = ellipse.rx * 1.1
-  const hairTop = Math.max(0, Math.floor(minTopY - ellipse.ry * 0.5))
-  const hairBottom = Math.floor(minTopY)
-  const hairLeft = Math.max(0, Math.floor(ellipse.cx - faceHalfW))
-  const hairRight = Math.min(width - 1, Math.ceil(ellipse.cx + faceHalfW))
-
-  if (hairBottom <= hairTop) return
-
-  const greyBlend = clamp(strength * 0.6, 0, 0.8)
-
-  for (let y = hairTop; y <= hairBottom; y++) {
-    for (let x = hairLeft; x <= hairRight; x++) {
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const blend = hairAt(hair, (x + 0.5) / width, (y + 0.5) / height) * strength * 0.85
+      if (blend < 0.004) continue
       const idx = (y * width + x) * 4
-      const r = data[idx]
-      const g = data[idx + 1]
-      const b = data[idx + 2]
-      const a = data[idx + 3]
-      if (a < 10) continue
-
-      const lum = 0.299 * r + 0.587 * g + 0.114 * b
-
-      // Skip very bright pixels (likely background)
-      if (lum > 220) continue
-      // Skip very dark pixels (likely shadows/dark background, not hair)
-      if (lum < 8) continue
-
-      // Skip highly saturated pixels (likely colored background, not hair)
-      const mx = Math.max(r, g, b)
-      const mn = Math.min(r, g, b)
-      const sat = mx > 0 ? (mx - mn) / mx : 0
-      if (sat > 0.6) continue
-
-      // Vertical fade: stronger near forehead, weaker at top edge
-      const vertT = (y - hairTop) / Math.max(1, hairBottom - hairTop)
-      const fade = vertT * greyBlend
-
-      const grey = lum * 1.1
-      data[idx] = clamp(Math.round(r + (grey - r) * fade), 0, 255)
-      data[idx + 1] = clamp(Math.round(g + (grey - g) * fade), 0, 255)
-      data[idx + 2] = clamp(Math.round(b + (grey - b) * fade), 0, 255)
+      const grey = (0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]) * 1.1 + 12
+      for (let c = 0; c < 3; c++) data[idx + c] = Math.round(data[idx + c] + (grey - data[idx + c]) * blend)
     }
   }
 }
@@ -451,7 +407,10 @@ function applySkinSmooth(
 
   for (let p = 0; p < skinMask.length; p++) {
     if (!skinMask[p]) continue
-    for (let i = p * 4; i < p * 4 + 3; i++) data[i] = Math.round(data[i] + (Math.min(255, smooth[i] + brighten) - data[i]) * skinMask[p])
+    const i = p * 4
+    const change = 0.299 * (smooth[i] - data[i]) + 0.587 * (smooth[i + 1] - data[i + 1]) + 0.114 * (smooth[i + 2] - data[i + 2])
+    const amount = smoothingFor(change)
+    for (let c = i; c < i + 3; c++) data[c] = Math.round(data[c] + ((smooth[c] - data[c]) * amount + brighten) * skinMask[p])
   }
 }
 
@@ -648,9 +607,6 @@ export function applyAgeTransform(
     wCtx.putImageData(dstImageData, 0, 0)
   }
 
-  // Build skin mask for pixel-level effects
-  const skinMask = buildSkinMask(width, height, keypoints, scale.unit)
-
   if (isAging) {
     const lines = document.createElement('canvas')
     lines.width = width
@@ -663,7 +619,7 @@ export function applyAgeTransform(
 
     // Skin texture noise + desaturation
     const texData = wCtx.getImageData(0, 0, width, height)
-    applySkinTexture(texData, skinMask, absStrength, scale.unit)
+    applySkinTexture(texData, buildSkinMask(width, height, keypoints, scale.unit), absStrength, scale.unit)
 
     // Hair greying (offset >= 20 means ageStrength >= 0.5 at 100% intensity)
     if (settings.offset >= 20) {
@@ -675,6 +631,13 @@ export function applyAgeTransform(
   } else {
     // De-aging: smooth skin, boost color
     const smoothData = wCtx.getImageData(0, 0, width, height)
+    const skinMask = createSkinMask(smoothData, keypoints, scale) ?? new Float32Array(width * height)
+    const hair = findHair(smoothData.data, width, height, keypoints, ellipse)
+    if (hair) {
+      for (let p = 0; p < skinMask.length; p++) {
+        if (skinMask[p]) skinMask[p] *= 1 - hairAt(hair, ((p % width) + 0.5) / width, (Math.floor(p / width) + 0.5) / height)
+      }
+    }
     applySkinSmooth(smoothData, skinMask, absStrength, scale.unit)
     applyColorBoost(smoothData, skinMask, absStrength)
     wCtx.putImageData(smoothData, 0, 0)

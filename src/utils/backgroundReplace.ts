@@ -5,8 +5,6 @@
  */
 import { blurCanvas } from './blur'
 
-export type BgType = 'solid' | 'gradient' | 'blur' | 'scene'
-
 export interface GradientConfig {
   color1: string
   color2: string

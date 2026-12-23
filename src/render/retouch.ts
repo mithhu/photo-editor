@@ -39,6 +39,11 @@ export function cloneToCanvas(source: PhotoSource, limit: { scale?: number; maxP
   return canvas
 }
 
+/** Give a canvas' memory back at once instead of when the browser gets round to it. It can't be used afterwards. */
+export function releaseCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = canvas.height = 0
+}
+
 /** Blend a soft circular dab copied from `from` into `to`. Buffers share one size. */
 export function blendDab(to: Uint8ClampedArray, from: Uint8ClampedArray, width: number, height: number, cx: number, cy: number, radius: number): void {
   for (let y = 0; y < height; y++) {
@@ -59,11 +64,38 @@ export function blendDab(to: Uint8ClampedArray, from: Uint8ClampedArray, width: 
 export interface HealSession {
   canvas: HTMLCanvasElement
   dab: (p: Point) => void
+  /** Free the copy samples are taken from. */
+  finish: () => void
+  /** Free everything, including the canvas. */
+  close: () => void
 }
 
-/** Start a clone stroke on `canvas`; samples always come from its state at the start. */
-export function beginHeal(canvas: HTMLCanvasElement, op: Pick<HealOp, 'dx' | 'dy' | 'radius'>): HealSession {
-  const snapshot = cloneToCanvas(canvas)
+/** Pixels a finished stroke samples from, or null if they are all outside the photo */
+export function sampledArea(op: HealOp, w: number, h: number): { x: number; y: number; w: number; h: number } | null {
+  const reach = Math.max(1, op.radius * w) + 2
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+  for (const p of op.points) {
+    left = Math.min(left, p.x); right = Math.max(right, p.x)
+    top = Math.min(top, p.y); bottom = Math.max(bottom, p.y)
+  }
+  const x0 = Math.max(0, Math.floor((left + op.dx) * w - reach)), y0 = Math.max(0, Math.floor((top + op.dy) * h - reach))
+  const x1 = Math.min(w, Math.ceil((right + op.dx) * w + reach)), y1 = Math.min(h, Math.ceil((bottom + op.dy) * h + reach))
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null
+}
+
+/**
+ * Start a clone stroke on `canvas`; samples always come from its state at the start.
+ * `area` limits the copy kept for that, which otherwise is as big as the photo.
+ */
+export function beginHeal(
+  canvas: HTMLCanvasElement,
+  op: Pick<HealOp, 'dx' | 'dy' | 'radius'>,
+  area = { x: 0, y: 0, w: canvas.width, h: canvas.height },
+): HealSession {
+  const snapshot = document.createElement('canvas')
+  snapshot.width = area.w
+  snapshot.height = area.h
+  snapshot.getContext('2d', { willReadFrequently: true })!.drawImage(canvas, -area.x, -area.y)
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   const from = snapshot.getContext('2d', { willReadFrequently: true })!
   const { width: w, height: h } = canvas
@@ -79,9 +111,14 @@ export function beginHeal(canvas: HTMLCanvasElement, op: Pick<HealOp, 'dx' | 'dy
       const x1 = Math.min(w, Math.ceil(cx + radius) + 1), y1 = Math.min(h, Math.ceil(cy + radius) + 1)
       if (x1 <= x0 || y1 <= y0) return
       const dest = ctx.getImageData(x0, y0, x1 - x0, y1 - y0)
-      const src = from.getImageData(x0 + offX, y0 + offY, x1 - x0, y1 - y0)
+      const src = from.getImageData(x0 + offX - area.x, y0 + offY - area.y, x1 - x0, y1 - y0)
       blendDab(dest.data, src.data, dest.width, dest.height, cx - x0, cy - y0, radius)
       ctx.putImageData(dest, x0, y0)
+    },
+    finish: () => releaseCanvas(snapshot),
+    close: () => {
+      releaseCanvas(snapshot)
+      releaseCanvas(canvas)
     },
   }
 }
@@ -140,8 +177,11 @@ export function applySelectionPixels(d: Uint8ClampedArray, maskRgba: Uint8Clampe
 
 export function applyRetouchOp(canvas: HTMLCanvasElement, op: RetouchOp): void {
   if (op.type === 'heal') {
-    const session = beginHeal(canvas, op)
+    const area = sampledArea(op, canvas.width, canvas.height)
+    if (!area) return
+    const session = beginHeal(canvas, op, area)
     op.points.forEach(session.dab)
+    session.finish()
     return
   }
   if (op.type === 'remove') {
@@ -157,6 +197,7 @@ export function applyRetouchOp(canvas: HTMLCanvasElement, op: RetouchOp): void {
   const image = ctx.getImageData(0, 0, canvas.width, canvas.height)
   applySelectionPixels(image.data, sctx.getImageData(0, 0, canvas.width, canvas.height).data, op.op)
   ctx.putImageData(image, 0, 0)
+  releaseCanvas(scaled)
 }
 
 let cache: { source: PhotoSource; key: string; applied: RetouchOp[]; canvas: HTMLCanvasElement } | null = null
@@ -169,8 +210,17 @@ export function getRetouchedSource(source: PhotoSource, ops: RetouchOp[] | undef
     && cache.applied.length <= ops.length && cache.applied.every((op, i) => op === ops[i])
   if (reusable && cache!.applied.length === ops.length) return cache!.canvas
   // A new canvas identity tells consumers (face effects, preview cache) the pixels changed.
+  // The old one is only needed as a starting point; keeping both would double the memory.
+  const previous = cache?.canvas
   const canvas = cloneToCanvas(reusable ? cache!.canvas : source)
+  if (previous) releaseCanvas(previous)
   ops.slice(reusable ? cache!.applied.length : 0).forEach((op) => applyRetouchOp(canvas, op))
   cache = { source, key, applied: [...ops], canvas }
   return canvas
+}
+
+/** Forget the retouched copy, such as when its photo is closed. */
+export function releaseRetouched(): void {
+  if (cache) releaseCanvas(cache.canvas)
+  cache = null
 }

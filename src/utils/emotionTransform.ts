@@ -317,25 +317,29 @@ function gatherSurprised(
   const lowerLip = keypoints[14]
   if (upperLip && lowerLip) {
     const radius = ellipse.rx * 0.35
-    const openAmount = faceScale * strength * 18
+    // Teeth can't be parted by moving pixels, only stretched, so keep this modest
+    const openAmount = faceScale * strength * 9
     addLandmarkDisplacement(dispXY, bx0, by0, bw, bh, w, h,
       upperLip.x, upperLip.y, 0, -openAmount, radius, 1)
     addLandmarkDisplacement(dispXY, bx0, by0, bw, bh, w, h,
       lowerLip.x, lowerLip.y, 0, openAmount * 1.2, radius, 1)
   }
 
-  // Raise eyebrows — use brow center rather than each point to avoid artifacts
-  for (const browRegion of [FACE_REGIONS.leftEyebrow, FACE_REGIONS.rightEyebrow]) {
+  // Raise eyebrows. The reach stops short of the eye, or the eye would be stretched upwards with them.
+  for (const [browRegion, eyeRegion] of [
+    [FACE_REGIONS.leftEyebrow, FACE_REGIONS.leftEye],
+    [FACE_REGIONS.rightEyebrow, FACE_REGIONS.rightEye],
+  ]) {
     const pts = browRegion.map(i => keypoints[i]).filter(Boolean)
-    if (pts.length < 3) continue
-    let bcx = 0, bcy = 0
-    pts.forEach(p => { bcx += p.x; bcy += p.y })
-    bcx /= pts.length
-    bcy /= pts.length
-    const radius = ellipse.rx * 0.35
-    const upAmount = -faceScale * strength * 16
-    addLandmarkDisplacement(dispXY, bx0, by0, bw, bh, w, h,
-      bcx, bcy, 0, upAmount, radius, 1)
+    const eye = getEyeCenter(keypoints, eyeRegion)
+    if (pts.length < 3 || !eye) continue
+    const gap = eye.y - pts.reduce((sum, p) => sum + p.y, 0) / pts.length
+    if (gap <= 0) continue
+    // Overlapping pulls along the brow add up to about twice one of them
+    for (const p of pts) {
+      addLandmarkDisplacement(dispXY, bx0, by0, bw, bh, w, h,
+        p.x, p.y - gap * 0.35, 0, -gap * strength * 0.1, gap * 1.1, 1)
+    }
   }
 }
 
@@ -440,7 +444,7 @@ function drawCryOverlay(
   const ellipse = computeFaceEllipse(keypoints)
   if (!ellipse) return
 
-  const tearSize = ellipse.rx * 0.08 * (0.5 + strength * 0.5)
+  const tearSize = ellipse.rx * 0.13 * (0.5 + strength * 0.5)
   const opacity = clamp(strength * 0.6, 0, 0.6)
 
   // Left eye tear — positioned below the iris

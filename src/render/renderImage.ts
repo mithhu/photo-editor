@@ -11,6 +11,7 @@ import { computeLayout, computeOutputSize, sourceToLayout, type Layout, type Mat
 import { getRenderLimits } from './limits'
 import { processPixels } from './pixelWorkerClient'
 import { getRetouchedSource, sourceSize, type PhotoSource } from './retouch'
+import { drawPatches, type PhotoPatch } from './touchedParts'
 import { drawOverlays, drawPostEffects, type StageContext } from './stages'
 import { toneFromSliders } from './toneMath'
 
@@ -87,6 +88,8 @@ export function renderBase(
   { layout, toLayout, source }: Geometry,
   edits: EditState,
   pixelRatio: number,
+  /** Retouched parts to show in place of the photo's own */
+  patches: PhotoPatch[] = [],
 ): void {
   canvas.width = Math.max(1, Math.round(layout.width * pixelRatio))
   canvas.height = Math.max(1, Math.round(layout.height * pixelRatio))
@@ -101,6 +104,7 @@ export function renderBase(
   const covers = crop.x <= 0 && crop.y <= 0 && crop.w >= source.w && crop.h >= source.h
   if (!covers) ctx.clip()
   ctx.drawImage(photo, 0, 0, source.w, source.h)
+  drawPatches(ctx, patches, source)
   if (beauty) drawFaceLayers(ctx, beauty, source)
   ctx.restore()
 

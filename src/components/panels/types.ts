@@ -28,6 +28,7 @@ export interface PanelProps {
 export interface EditorPanelsProps extends Omit<PanelProps, 'editState' | 'compact'> {
   editState: EditState
   beautyProcessing: boolean
+  /** Empty when the photo has no face, null when that is not known (yet) */
   faceKeypoints: FaceKeypoint[] | null
   onAddText: () => void
   imageSrc: string | null

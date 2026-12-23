@@ -108,5 +108,3 @@ export const FACE_STICKER_CATEGORIES: StickerCategory[] = [
     ],
   },
 ]
-
-export const ALL_STICKERS = FACE_STICKER_CATEGORIES.flatMap((c) => c.stickers)

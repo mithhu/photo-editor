@@ -34,7 +34,7 @@ src/
 
 ### Rules
 - **One component per file.** Split large files where it helps; some older ones are too long.
-- **Barrel exports** via `components/index.ts` for components loaded at start. Load large ones from their own file with `React.lazy`.
+- **No barrel exports**: import each component from its own file, or the first download gets every panel. Load large ones with `React.lazy`.
 - **No circular imports.**
 
 ---

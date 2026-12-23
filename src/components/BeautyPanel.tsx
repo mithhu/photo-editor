@@ -1,9 +1,9 @@
-import React, { useState, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import { FaceToolsNotice } from './FaceToolsNotice'
 import { Slider } from './Slider'
 import { tabListProps, tabProps } from '../utils/tabs'
 import { MAKEUP_PRESETS } from '../utils/virtualMakeup'
-import type { BeautySettings, ReshapeSettings, MakeupSettings, EditState } from '../types'
+import type { BeautySettings, ReshapeSettings, MakeupSettings, EditState, FaceKeypoint } from '../types'
 
 interface BeautySliderConfig {
   key: keyof BeautySettings
@@ -57,9 +57,10 @@ interface BeautyPanelProps {
   onUpdate: (changes: Partial<EditState>) => void
   onSliderUpdate?: (changes: Partial<EditState>) => void
   beautyProcessing: boolean
+  faceKeypoints: FaceKeypoint[] | null
 }
 
-export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpdate, beautyProcessing }: BeautyPanelProps) {
+export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpdate, beautyProcessing, faceKeypoints }: BeautyPanelProps) {
   const [tab, setTab] = useState<'beauty' | 'reshape' | 'makeup'>('beauty')
   const sliderChange = onSliderUpdate || onUpdate
 
@@ -120,7 +121,7 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
         </button>
       </div>
 
-      <FaceToolsNotice />
+      <FaceToolsNotice noFace={faceKeypoints?.length === 0} />
 
       {/* Tabs */}
       <div {...tabListProps('Beauty tools')} className="flex gap-1 bg-zinc-800/50 rounded-lg p-0.5">

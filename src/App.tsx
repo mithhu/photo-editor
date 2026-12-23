@@ -15,7 +15,6 @@ import { useBusyAnnouncement } from './hooks/useBusyAnnouncement'
 import { analyzeAndEnhance } from './utils/autoEnhance'
 import { loadFaceMesh } from './utils/faceMesh'
 import { announce } from './utils/announce'
-// Imported one by one: the components index would pull every panel into the first download
 import { ImageUpload } from './components/ImageUpload'
 import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
@@ -173,8 +172,8 @@ export default function App() {
     const img = new Image()
     img.onload = () => {
       import('./utils/beautyPipeline').then(m => {
-        // No face found in this photo: don't keep the last photo's face
-        m.detectAndCacheKeypoints(img).catch(() => null).then(kp => {
+        // Don't keep the last photo's face. No face in this photo is not the same as not knowing yet.
+        m.detectAndCacheKeypoints(img).then((kp) => kp ?? [], () => null).then(kp => {
           if (!stale) setFaceKeypoints(kp)
         })
       })
