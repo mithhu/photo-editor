@@ -77,14 +77,14 @@ export const DETAIL_SLIDERS: ToneSlider[] = [
   { key: 'vignette', label: 'Vignette', min: 0, max: 1, defaultValue: 0 },
 ]
 
-/** Same units as the Warmth and Tint sliders above */
+/** Same units as the Warmth and Tint sliders above. A tint below 0 is pinker, which cancels green light. */
 export const WHITE_BALANCE_PRESETS = [
   { label: '☀️ Daylight', warmth: 0, tint: 0 },
-  { label: '☁️ Cloudy', warmth: 0.27, tint: 0.07 },
-  { label: '🏠 Shade', warmth: 0.4, tint: 0.13 },
+  { label: '☁️ Cloudy', warmth: 0.27, tint: -0.07 },
+  { label: '🏠 Shade', warmth: 0.4, tint: -0.13 },
   { label: '💡 Tungsten', warmth: -0.5, tint: -0.17 },
-  { label: '💡 Fluorescent', warmth: -0.17, tint: 0.27 },
-  { label: '📸 Flash', warmth: 0.1, tint: 0.03 },
+  { label: '💡 Fluorescent', warmth: -0.17, tint: -0.27 },
+  { label: '📸 Flash', warmth: 0.1, tint: -0.03 },
 ]
 
 export const EFFECT_SLIDERS: EffectSlider[] = [

@@ -64,7 +64,7 @@ uniform float u_dehaze;
 
 // Filter preset ops (up to 6)
 uniform int u_filterCount;
-uniform int u_filterTypes[6];   // 0=brightness,1=contrast,2=saturate,3=sepia,4=grayscale,5=hue-rotate,6=warmth
+uniform int u_filterTypes[6];   // 0=brightness,1=contrast,2=saturate,3=sepia,4=grayscale,5=hue-rotate,6=warmth,7=tint
 uniform float u_filterValues[6];
 
 // HSL (8 color ranges × 3 channels = 24 floats)
@@ -604,6 +604,7 @@ void main() {
     else if (t == 4) c = applyGrayscale(c, v);
     else if (t == 5) c = applyHueRotate(c, v);
     else if (t == 6) c = whiteBalance(c, v, 0.0);
+    else if (t == 7) c = whiteBalance(c, 0.0, v);
   }
 
   // HSL adjustments
@@ -1104,7 +1105,7 @@ const FILM_ID_MAP: Record<string, number> = {
 }
 
 // Filter type name to int
-const FILTER_TYPE_MAP: Record<string, number> = { brightness: 0, contrast: 1, saturate: 2, sepia: 3, grayscale: 4, 'hue-rotate': 5, warmth: 6 }
+const FILTER_TYPE_MAP: Record<string, number> = { brightness: 0, contrast: 1, saturate: 2, sepia: 3, grayscale: 4, 'hue-rotate': 5, warmth: 6, tint: 7 }
 
 // ─── Render params interface ─────────────────────────────────────────
 

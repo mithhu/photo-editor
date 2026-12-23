@@ -73,12 +73,11 @@ export function applyHueRotate(r: number, g: number, b: number, degrees: number)
   return [nr, ng, nb]
 }
 
-/** Warmer (above 0) or cooler. Black has no colour to shift. */
-export function applyWarmth(r: number, g: number, b: number, amount: number): RGBTuple {
-  const t = clamp(0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 * 4
-  const w = t >= 1 ? 1 : t * t * (3 - 2 * t)
-  const shift = amount * 0.117 * 255 * w
-  return [r + shift, g, b - shift]
+/** Warmer (above 0) or cooler; greener (above 0) or pinker. Black has no colour to shift. */
+export function applyWhiteBalance(r: number, g: number, b: number, warmth: number, tint: number): RGBTuple {
+  const t = clamp((0.2126 * r + 0.7152 * g + 0.0722 * b) * 4) / 255
+  const step = 0.117 * 255 * t * t * (3 - 2 * t)
+  return [r + warmth * step, g + tint * step, b - warmth * step]
 }
 
 /**
@@ -114,7 +113,10 @@ export function applyPixelFilters(imgData: ImageData, ops: PixelFilterOp[]): voi
           [r, g, b] = applyHueRotate(r, g, b, value)
           break
         case 'warmth':
-          [r, g, b] = applyWarmth(r, g, b, value)
+          [r, g, b] = applyWhiteBalance(r, g, b, value, 0)
+          break
+        case 'tint':
+          [r, g, b] = applyWhiteBalance(r, g, b, 0, value)
           break
       }
     }
