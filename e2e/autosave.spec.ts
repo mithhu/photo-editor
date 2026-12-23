@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { choosePhoto, discardProject, expect, expectSaved, exportPhoto, openPhoto, previewPicture, restoreButton, restoreProject, slider, startNew, test } from './app'
+import { choosePhoto, collageButton, discardProject, expect, expectSaved, exportPhoto, openPhoto, previewPicture, restoreButton, restoreProject, slider, startNew, test } from './app'
 import { BLUE, largePhoto, plainPhoto, RED } from './photos'
 import { brightness, colorAt, colorDistance, expectSameLook } from './pictures'
 
@@ -25,7 +25,7 @@ test('a large photo and its edits come back after a reload', async ({ page }) =>
 
 async function expectNothingToRestore(page: Page): Promise<void> {
   await page.reload()
-  await expect(page.getByText(/drop an image|upload/i).first()).toBeVisible()
+  await expect(collageButton(page)).toBeVisible()
   // The offer appears once the browser has looked up the save, so give it time to
   await page.waitForTimeout(1500)
   await expect(restoreButton(page)).toBeHidden()

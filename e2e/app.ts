@@ -51,6 +51,8 @@ function choice(scope: Page | Locator, name: string | RegExp): Locator {
 export const preview = (page: Page): Locator => page.locator('canvas.shadow-2xl')
 export const undoButton = (page: Page): Locator => page.getByRole('button', { name: /^undo/i })
 export const restoreButton = (page: Page): Locator => page.getByRole('button', { name: /^restore/i })
+/** On the start screen only */
+export const collageButton = (page: Page): Locator => page.getByRole('button', { name: /collage/i })
 export const updateButton = (page: Page): Locator => page.getByRole('button', { name: /update now/i })
 export const addTextButton = (page: Page): Locator => page.getByRole('button', { name: /add text/i }).first()
 
@@ -118,7 +120,7 @@ export async function rotateRight(page: Page): Promise<void> {
 }
 
 export async function startNew(page: Page): Promise<void> {
-  await page.getByRole('button', { name: /^new/i }).click()
+  await page.getByRole('button', { name: /^new( image| photo)?$/i }).click()
 }
 
 export async function discardProject(page: Page): Promise<void> {
