@@ -1,6 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react'
-import type { RenderResult } from '../render/renderImage'
-import { computeExportPlacement } from '../utils/exportGeometry'
+import type { RenderOptions, RenderResult } from '../render/renderImage'
 import {
   canvasToBlob,
   copyImageToClipboard,
@@ -17,8 +16,9 @@ import { Dialog, DialogHeader } from './Dialog'
 type Layout = 'side-by-side' | 'top-bottom' | 'split-diagonal' | 'swipe-line'
 
 interface BeforeAfterCardProps {
-  originalSrc: string
-  renderFull: () => Promise<RenderResult>
+  /** The unedited photo, cropped and turned like the edited one. `size` is its longest side. */
+  getOriginal: (size: number) => Promise<HTMLCanvasElement>
+  renderFull: (options?: RenderOptions) => Promise<RenderResult>
   onClose: () => void
 }
 
@@ -75,36 +75,27 @@ const LAYOUTS: { id: Layout; label: string; icon: React.ReactNode }[] = [
   },
 ]
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('The original photo could not be opened'))
-    img.src = src
-  })
-}
-
 interface CardPhotos {
   before: HTMLCanvasElement
   after: HTMLCanvasElement
 }
 
-/** Both photos at card size. The original is cropped to the edited shape so it is not stretched. */
-async function prepareCardPhotos(originalSrc: string, renderFull: () => Promise<RenderResult>): Promise<CardPhotos> {
-  const [original, { canvas: edited }] = await Promise.all([loadImage(originalSrc), renderFull()])
+/** Both photos at card size */
+async function prepareCardPhotos({ getOriginal, renderFull }: Pick<BeforeAfterCardProps, 'getOriginal' | 'renderFull'>, options: RenderOptions): Promise<CardPhotos> {
+  const [original, { canvas: edited }] = await Promise.all([getOriginal(MAX_PHOTO_SIZE), renderFull(options)])
   const scale = Math.min(1, MAX_PHOTO_SIZE / Math.max(edited.width, edited.height))
   const size = {
     w: Math.max(1, Math.round(edited.width * scale)),
     h: Math.max(1, Math.round(edited.height * scale)),
   }
-  const draw = (photo: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement => {
+  const draw = (photo: HTMLCanvasElement): HTMLCanvasElement => {
     const canvas = document.createElement('canvas')
     canvas.width = size.w
     canvas.height = size.h
     const ctx = canvas.getContext('2d')!
     ctx.imageSmoothingQuality = 'high'
-    const p = computeExportPlacement({ w: photo.width, h: photo.height }, size, 'fill')
-    ctx.drawImage(photo, p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh)
+    // They only differ in shape after the Resize tool, which stretches the photo
+    ctx.drawImage(photo, 0, 0, size.w, size.h)
     return canvas
   }
   return { before: draw(original), after: draw(edited) }
@@ -337,15 +328,15 @@ interface Card {
   url: string
 }
 
-export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfterCardProps) {
+export function BeforeAfterCard({ getOriginal, renderFull, onClose }: BeforeAfterCardProps) {
   const [layout, setLayout] = useState<Layout>('side-by-side')
   const [card, setCard] = useState<Card | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const hasNativeShare = supportsNativeShare()
 
-  const preparePhotos = useCallback(() => prepareCardPhotos(originalSrc, renderFull), [originalSrc, renderFull])
-  const { value: photos, error: prepareError, retry } = usePrepared(preparePhotos)
+  const preparePhotos = useCallback((options: RenderOptions) => prepareCardPhotos({ getOriginal, renderFull }, options), [getOriginal, renderFull])
+  const { value: photos, error: prepareError, retry, retrySmaller } = usePrepared(preparePhotos)
   const readyCard = card?.layout === layout ? card : null
 
   useEffect(() => {
@@ -440,6 +431,7 @@ export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfte
           {prepareError && (
             <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
           )}
+          {retrySmaller && <button onClick={retrySmaller} className="ml-2 underline hover:text-red-300">Make it smaller</button>}
         </div>
       )}
 

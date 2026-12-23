@@ -11,7 +11,7 @@ import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, h
 import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
 import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
-import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
+import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderOptions, type RenderResult } from '../render/renderImage'
 import { beginHeal, cloneToCanvas, getRetouchedSource, releaseCanvas, releaseRetouched, selectionToEdit, sourceSize, type HealSession } from '../render/retouch'
 import { touchedParts, type PhotoPatch } from '../render/touchedParts'
 import { useObjectRemoval } from './useObjectRemoval'
@@ -30,10 +30,13 @@ import type {
 /** What the rest of the app can ask of the open photo. */
 export interface EditorCanvasHandle {
   /** The finished photo at full quality, without editing guides */
-  renderFull: () => Promise<RenderResult>
+  renderFull: (options?: RenderOptions) => Promise<RenderResult>
   getOutputSize: () => OutputSize | null
-  /** A photo without edits, but cropped and turned like the preview, to compare it with */
-  frameLikePreview: (src: string) => Promise<HTMLCanvasElement>
+  /**
+   * A photo without edits, but cropped and turned like the preview, to compare it with.
+   * With `size`, the longest side in pixels, it is framed like the finished photo.
+   */
+  frameLikePreview: (src: string, size?: number) => Promise<HTMLCanvasElement>
   /** Apply an edit to the current wand selection */
   editSelection: (op: SelectionCommand) => void
 }
@@ -482,25 +485,29 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   }, [imageSrc])
 
   useImperativeHandle(handleRef, () => ({
-    renderFull: async () => {
+    renderFull: async (options) => {
       await beautyJobRef.current
       const img = imageRef.current
       if (!img?.naturalWidth || !containerSize) throw new Error('The photo is still loading')
-      return renderImage({ source: img, edits: editState, viewport: containerSize, beauty: beautyResultRef.current, faceKeypoints })
+      return renderImage({ source: img, edits: editState, viewport: containerSize, beauty: beautyResultRef.current, faceKeypoints, options })
     },
     getOutputSize: () => {
       const img = imageRef.current
       return img?.naturalWidth && containerSize ? getOutputSize(sourceSize(img), editState, containerSize) : null
     },
-    frameLikePreview: async (src) => {
+    frameLikePreview: async (src, size) => {
       if (!containerSize) throw new Error('The photo is still loading')
       const img = new Image()
       img.src = src
       await img.decode()
-      const { rotation, flipH, flipV, customCrop, perspective } = cropping ? withoutCrop(editState) : editState
-      const framing: EditState = { ...INITIAL_EDIT_STATE, rotation, flipH, flipV, customCrop, perspective, cropRatio: cropping ? 'original' : cropRatio }
+      const wholePhoto = cropping && !size
+      const { rotation, flipH, flipV, customCrop, perspective } = wholePhoto ? withoutCrop(editState) : editState
+      const framing: EditState = { ...INITIAL_EDIT_STATE, rotation, flipH, flipV, customCrop, perspective, cropRatio: wholePhoto ? 'original' : cropRatio }
       const canvas = document.createElement('canvas')
-      renderBase(canvas, img, null, computeGeometry(sourceSize(img), framing, containerSize), framing, window.devicePixelRatio || 1)
+      const geometry = computeGeometry(sourceSize(img), framing, containerSize)
+      const { width, height, scale } = geometry.layout
+      const ratio = size ? Math.min(size / Math.max(width, height), 1 / scale) : window.devicePixelRatio || 1
+      renderBase(canvas, img, null, geometry, framing, ratio)
       return canvas
     },
     editSelection: (op) => {

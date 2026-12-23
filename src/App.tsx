@@ -21,6 +21,7 @@ import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoSt
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SaveStatus } from './components/SaveStatus'
 import type { EditorCanvasHandle } from './components/EditorCanvas'
+import type { RenderOptions } from './render/renderImage'
 import type { EditState, TextOverlay, FaceKeypoint, SelectionCommand } from './types'
 
 interface BeforeInstallPromptEvent extends Event {
@@ -109,9 +110,9 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const editorRef = useRef<EditorCanvasHandle | null>(null)
   const viewportRef = useRef<{ w: number; h: number }>({ w: 1000, h: 700 })
-  const renderFull = useCallback(async () => {
+  const renderFull = useCallback(async (options?: RenderOptions) => {
     if (!editorRef.current) throw new Error('The editor is still loading')
-    return editorRef.current.renderFull()
+    return editorRef.current.renderFull(options)
   }, [])
   const getOutputSize = useCallback(() => editorRef.current?.getOutputSize() ?? null, [])
   const editSelection = useCallback((op: SelectionCommand) => editorRef.current?.editSelection(op), [])
@@ -135,10 +136,10 @@ export default function App() {
   } = useEditHistory(INITIAL_EDIT_STATE)
 
   const closeCompare = useCallback(() => setShowCompare(false), [])
-  const frameOriginal = useCallback(async () => {
+  const frameOriginal = useCallback(async (size?: number) => {
     const src = originalImageSrc ?? imageSrc
     if (!editorRef.current || !src) throw new Error('The editor is still loading')
-    return editorRef.current.frameLikePreview(src)
+    return editorRef.current.frameLikePreview(src, size)
   }, [originalImageSrc, imageSrc])
 
   const imageSrcRef = useRef<string | null>(imageSrc)
@@ -546,7 +547,7 @@ export default function App() {
         )}
         {showBeforeAfter && originalImageSrc && (
           <BeforeAfterCard
-            originalSrc={originalImageSrc}
+            getOriginal={frameOriginal}
             renderFull={renderFull}
             onClose={() => setShowBeforeAfter(false)}
           />
