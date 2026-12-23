@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import { writeChangeMask } from './changeMask'
+
+const W = 120, H = 100
+
+function image(value: (x: number, y: number) => [number, number, number, number]): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(W * H * 4)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set(value(x, y), (y * W + x) * 4)
+  return data
+}
+
+const alphaAt = (d: Uint8ClampedArray, x: number, y: number): number => d[(y * W + x) * 4 + 3]
+const gray = (): [number, number, number, number] => [100, 100, 100, 255]
+
+describe('writeChangeMask', () => {
+  it('hides a photo that did not change', () => {
+    const after = image(gray)
+    writeChangeMask(image(gray), after, W, H)
+    expect(after.filter((_, i) => i % 4 === 3).every((a) => a === 0)).toBe(true)
+  })
+
+  it('ignores rounding noise', () => {
+    const after = image(() => [101, 99, 100, 255])
+    writeChangeMask(image(gray), after, W, H)
+    expect(alphaAt(after, 50, 50)).toBe(0)
+  })
+
+  it('covers a changed area, fades around it and leaves the rest clear', () => {
+    const after = image((x, y) => (x >= 50 && x < 70 && y >= 40 && y < 60 ? [200, 100, 100, 255] : gray()))
+    writeChangeMask(image(gray), after, W, H)
+    expect(alphaAt(after, 50, 40)).toBe(255)
+    expect(alphaAt(after, 60, 50)).toBe(255)
+    const edge = Array.from({ length: 12 }, (_, i) => alphaAt(after, 49 - i, 50))
+    expect(edge[0]).toBe(255)
+    expect(edge.some((a) => a > 0 && a < 255)).toBe(true)
+    expect([...edge].sort((a, b) => b - a)).toEqual(edge)
+    expect(edge[11]).toBe(0)
+    expect(alphaAt(after, 5, 5)).toBe(0)
+    expect([...after.slice((50 * W + 60) * 4, (50 * W + 60) * 4 + 3)]).toEqual([200, 100, 100])
+  })
+
+  it('closes small gaps so the old position cannot show through', () => {
+    const after = image((x) => (x >= 40 && x < 80 && x % 8 === 0 ? [0, 0, 0, 255] : gray()))
+    writeChangeMask(image(gray), after, W, H)
+    for (let x = 40; x <= 72; x++) expect(alphaAt(after, x, 50)).toBe(255)
+  })
+
+  it('covers changes that touch the border', () => {
+    const after = image((x) => (x < 20 ? [0, 0, 0, 255] : gray()))
+    writeChangeMask(image(gray), after, W, H)
+    expect(alphaAt(after, 0, 0)).toBe(255)
+    expect(alphaAt(after, 0, H - 1)).toBe(255)
+  })
+
+  it('never covers transparent or see-through pixels', () => {
+    const alpha = (x: number): number => (x < 30 ? 0 : x === 30 ? 128 : 255)
+    const after = image((x) => [200, 0, 0, alpha(x)])
+    writeChangeMask(image((x) => [100, 100, 100, alpha(x)]), after, W, H)
+    for (let x = 0; x <= 31; x++) expect(alphaAt(after, x, 50)).toBe(0)
+    expect(alphaAt(after, 33, 50)).toBe(255)
+  })
+})

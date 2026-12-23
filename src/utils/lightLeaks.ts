@@ -75,11 +75,12 @@ function drawFlare(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
   ctx.fillRect(0, 0, w, h)
 
   const rayCount: number = 12
+  const rng: () => number = mulberry32(7)
   ctx.save()
   ctx.translate(cx, cy)
   for (let i = 0; i < rayCount; i++) {
     const angle: number = (i / rayCount) * Math.PI * 2
-    const rayLen: number = maxR * (0.6 + Math.random() * 0.4)
+    const rayLen: number = maxR * (0.6 + rng() * 0.4)
     const rayWidth: number = maxR * 0.02
 
     ctx.save()
@@ -96,7 +97,7 @@ function drawFlare(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingConte
 }
 
 function drawBokeh(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, w: number, h: number): void {
-  const count: number = 25 + Math.floor(Math.random() * 15)
+  const count: number = 32
   const seed: number = 42
   const rng: () => number = mulberry32(seed)
 
@@ -146,19 +147,21 @@ export function applyLightLeak(
   w: number,
   h: number,
   type: string,
-  intensity: number
+  intensity: number,
+  pixelRatio: number = 1
 ): void {
   const gen: LeakGenerator | undefined = GENERATORS[type]
   if (!gen || intensity <= 0) return
 
-  const offscreen = new OffscreenCanvas(w, h)
+  const offscreen = new OffscreenCanvas(Math.max(1, Math.round(w * pixelRatio)), Math.max(1, Math.round(h * pixelRatio)))
   const offCtx: OffscreenCanvasRenderingContext2D | null = offscreen.getContext('2d')
   if (!offCtx) return
+  offCtx.scale(pixelRatio, pixelRatio)
   gen(offCtx, w, h)
 
   ctx.save()
   ctx.globalCompositeOperation = 'screen'
   ctx.globalAlpha = Math.min(1, Math.max(0, intensity))
-  ctx.drawImage(offscreen, 0, 0)
+  ctx.drawImage(offscreen, 0, 0, w, h)
   ctx.restore()
 }

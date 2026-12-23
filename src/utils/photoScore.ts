@@ -67,18 +67,15 @@ function scoreComposition(d: Uint8ClampedArray, w: number, h: number): number {
       pts.push({ x: w * tx - 0.5, y: h * ty - 0.5 })
     }
   }
-  pts.push({ x: w / 2 - 0.5, y: h / 2 - 0.5 })
 
   const lums: number[] = pts.map((p) => {
     const { r, g, b } = sampleAt(d, w, h, p.x, p.y)
     return luminance(r, g, b)
   })
 
-  const ruleThirds = lums.slice(0, 4)
-  const center = lums[4]
-  const mean = ruleThirds.reduce((a, b) => a + b, 0) / 4
+  const mean = lums.reduce((a, b) => a + b, 0) / 4
   const variance =
-    ruleThirds.reduce((acc, v) => acc + (v - mean) ** 2, 0) / 4 || 0
+    lums.reduce((acc, v) => acc + (v - mean) ** 2, 0) / 4 || 0
   const ruleScore = Math.min(100, 20 + Math.sqrt(variance) * 2.5)
 
   let edgeWeight = 0
@@ -111,9 +108,9 @@ function scoreComposition(d: Uint8ClampedArray, w: number, h: number): number {
       else rightSum += lum
     }
   }
-  const totalLR = leftSum + rightSum || 1
-  const symRatio = Math.min(leftSum, rightSum) / Math.max(leftSum, rightSum)
-  const symmetryScore = symRatio >= 0.4 && symRatio <= 0.6 ? 90 : symRatio > 0.2 && symRatio < 0.9 ? 60 : 40
+  // 0.5 means both halves are equally bright
+  const symRatio = leftSum / (leftSum + rightSum || 1)
+  const symmetryScore = symRatio >= 0.4 && symRatio <= 0.6 ? 90 : symRatio > 0.2 && symRatio < 0.8 ? 60 : 40
 
   const goldenX1 = w * 0.382
   const goldenX2 = w * 0.618
@@ -140,18 +137,15 @@ function scoreComposition(d: Uint8ClampedArray, w: number, h: number): number {
   return Math.round(Math.min(100, Math.max(0, composition)))
 }
 
-function scoreLighting(d: Uint8ClampedArray, w: number, h: number): number {
+function scoreLighting(d: Uint8ClampedArray): number {
   const hist = new Uint32Array(256)
-  let totalLum = 0
   const n = (d.length / 4) | 0
 
   for (let i = 0; i < d.length; i += 4) {
     const lum = Math.round(luminance(d[i], d[i + 1], d[i + 2]))
     hist[lum]++
-    totalLum += lum
   }
 
-  const avgLum = totalLum / n
   const peakIdx = hist.indexOf(Math.max(...hist))
 
   const exposureScore = 100 - Math.abs(peakIdx - 128) / 1.28
@@ -182,10 +176,9 @@ function scoreLighting(d: Uint8ClampedArray, w: number, h: number): number {
   return Math.round(Math.min(100, Math.max(0, lighting)))
 }
 
-function scoreColor(d: Uint8ClampedArray, w: number, h: number): number {
+function scoreColor(d: Uint8ClampedArray): number {
   let totalSat = 0
   let totalR = 0
-  let totalG = 0
   let totalB = 0
   const hues: number[] = []
   const sats: number[] = []
@@ -200,7 +193,6 @@ function scoreColor(d: Uint8ClampedArray, w: number, h: number): number {
     const sat = maxC > 0 ? (maxC - minC) / maxC : 0
     totalSat += sat
     totalR += r
-    totalG += g
     totalB += b
 
     let h_ = 0
@@ -287,7 +279,6 @@ function detectMood(d: Uint8ClampedArray, w: number, h: number): string {
   let totalLum = 0
   let totalSat = 0
   let totalR = 0
-  let totalG = 0
   let totalB = 0
   let minLum = 255
   let maxLum = 0
@@ -304,7 +295,6 @@ function detectMood(d: Uint8ClampedArray, w: number, h: number): string {
     totalLum += lum
     totalSat += sat
     totalR += r
-    totalG += g
     totalB += b
     if (lum < minLum) minLum = lum
     if (lum > maxLum) maxLum = lum
@@ -375,8 +365,8 @@ export function analyzePhotoScore(canvas: HTMLCanvasElement): PhotoScoreResult {
   const h = img.height
 
   const composition = scoreComposition(d, w, h)
-  const lighting = scoreLighting(d, w, h)
-  const color = scoreColor(d, w, h)
+  const lighting = scoreLighting(d)
+  const color = scoreColor(d)
   const sharpness = scoreSharpness(d, w, h)
 
   const overall = Math.round(

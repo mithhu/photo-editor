@@ -1,0 +1,132 @@
+/** Applies the edits made on one photo to others. */
+import type { EditState, FaceKeypoint, Resize } from '../types'
+import {
+  detectAndCacheKeypoints, hasActiveAge, hasActiveBeauty, hasActiveEmotion, hasActiveMakeup, hasActiveReshape, runBeautyPipeline,
+} from '../utils/beautyPipeline'
+import { isFaceMeshReady } from '../utils/faceMesh'
+import type { Size } from './layout'
+import { getOutputSize, renderImage } from './renderImage'
+
+const NO_RESIZE: Resize = { width: 0, height: 0, lockAspect: true }
+
+const isDragged = (s: EditState['faceStickers'][number]): boolean => s.manualX !== undefined || s.manualY !== undefined
+
+/** The edits without those tied to what is where in the original photo. */
+export function editsForBatch(edits: EditState): EditState {
+  return {
+    ...edits,
+    retouch: [],
+    brushStrokes: [],
+    customCrop: null,
+    cropRatio: edits.cropRatio === 'custom' ? 'original' : edits.cropRatio,
+    faceStickers: (edits.faceStickers ?? []).map((s) => ({ ...s, manualX: undefined, manualY: undefined })),
+  }
+}
+
+/** Plain-English list of what editsForBatch leaves out, or null if nothing. */
+export function describeSkippedEdits(edits: EditState): string | null {
+  const skipped = [
+    edits.retouch?.length > 0 && 'retouching',
+    edits.brushStrokes?.length > 0 && 'brush strokes',
+    !!edits.customCrop && 'your hand-placed crop',
+    edits.faceStickers?.some(isDragged) && 'sticker positions',
+  ].filter((s): s is string => !!s)
+  return skipped.length > 0 ? `Not copied, as they only fit the original photo: ${skipped.join(', ')}.` : null
+}
+
+/** Largest size with the photo's own shape that fits the Resize tool's dimensions. */
+export function fitResize(photo: Size, box: Resize | undefined): Resize {
+  if (!box || box.width <= 0 || box.height <= 0) return NO_RESIZE
+  const scale = Math.min(box.width / photo.w, box.height / photo.h)
+  return {
+    ...box,
+    width: Math.max(1, Math.round(photo.w * scale)),
+    height: Math.max(1, Math.round(photo.h * scale)),
+  }
+}
+
+/** Download name with the right extension. Adds the result to `taken` to avoid repeats. */
+export function batchFileName(original: string, type: string, taken: Set<string>): string {
+  const base = `edited-${original.replace(/\.[^.]+$/, '')}`
+  const extension = type === 'image/png' ? 'png' : 'jpg'
+  let name = `${base}.${extension}`
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n}).${extension}`
+  taken.add(name.toLowerCase())
+  return name
+}
+
+/** True if any pixel is see-through. Pass RGBA data. */
+export function hasTransparentPixels(rgba: Uint8ClampedArray): boolean {
+  for (let i = 3; i < rgba.length; i += 4) if (rgba[i] < 250) return true
+  return false
+}
+
+function isTransparent(canvas: HTMLCanvasElement): boolean {
+  const ctx = canvas.getContext('2d')!
+  // The outermost pixels can be partly covered when a crop is not a whole number of pixels.
+  const edge = canvas.width > 2 && canvas.height > 2 ? 1 : 0
+  const width = canvas.width - edge * 2
+  const bottom = canvas.height - edge
+  // Read in strips: a whole large photo at once would need hundreds of megabytes.
+  for (let y = edge; y < bottom; y += 256) {
+    if (hasTransparentPixels(ctx.getImageData(edge, y, width, Math.min(256, bottom - y)).data)) return true
+  }
+  return false
+}
+
+export async function encodeBatchImage(canvas: HTMLCanvasElement): Promise<Blob> {
+  const type = isTransparent(canvas) ? 'image/png' : 'image/jpeg'
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92))
+  if (!blob) throw new Error('Could not save this photo. It may be too large for this device')
+  return blob
+}
+
+export interface BatchRender {
+  canvas: HTMLCanvasElement
+  /** Something to tell people about this photo, such as a missing face */
+  note: string | null
+}
+
+/** Render one photo. `edits` must come from editsForBatch. */
+export async function renderForBatch(photo: HTMLImageElement, edits: EditState, viewport: Size): Promise<BatchRender> {
+  const { beauty, faceReshape, makeup, emotion, ageTransform } = edits
+  const hasFaceEffects = hasActiveBeauty(beauty) || hasActiveReshape(faceReshape) || hasActiveMakeup(makeup)
+    || hasActiveEmotion(emotion) || hasActiveAge(ageTransform)
+  const hasStickers = edits.faceStickers.length > 0
+  const notes: string[] = []
+  let faceKeypoints: FaceKeypoint[] | null = null
+  let faceLayer: HTMLCanvasElement | null = null
+
+  if (hasFaceEffects || hasStickers) {
+    const skipped = [hasFaceEffects && 'face effects', hasStickers && 'face stickers'].filter(Boolean).join(' and ')
+    try {
+      faceKeypoints = await detectAndCacheKeypoints(photo)
+      if (!faceKeypoints) {
+        notes.push(isFaceMeshReady() ? `No face found, so ${skipped} were left out` : `Face tools could not load, so ${skipped} were left out`)
+      } else if (hasFaceEffects) {
+        const result = await runBeautyPipeline(photo, photo.src, beauty, faceReshape, makeup, emotion, ageTransform)
+        faceLayer = result?.canvas ?? null
+      }
+    } catch (err) {
+      console.warn('[Batch]', err)
+      notes.push('Face effects failed and were left out')
+    }
+  }
+
+  const size: Size = { w: photo.naturalWidth, h: photo.naturalHeight }
+  const unsized = getOutputSize(size, { ...edits, resize: NO_RESIZE }, viewport)
+  const { canvas, limited } = await renderImage({
+    source: photo,
+    edits: {
+      ...edits,
+      resize: fitResize({ w: unsized.width, h: unsized.height }, edits.resize),
+      // Without a face, stickers would all land in the middle of the photo.
+      faceStickers: faceKeypoints ? edits.faceStickers : [],
+    },
+    viewport,
+    beauty: faceLayer,
+    faceKeypoints,
+  })
+  if (limited) notes.push('Made smaller to fit what this device can handle')
+  return { canvas, note: notes.length > 0 ? notes.join('. ') : null }
+}

@@ -1,11 +1,23 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react'
-import { canvasToBlob, shareNative, supportsNativeShare } from '../utils/shareUtils'
+import React, { useState, useCallback, useEffect } from 'react'
+import type { RenderResult } from '../render/renderImage'
+import { computeExportPlacement } from '../utils/exportGeometry'
+import {
+  canvasToBlob,
+  copyImageToClipboard,
+  describeCopyError,
+  describeShareError,
+  downloadBlob,
+  shareNative,
+  supportsNativeShare,
+} from '../utils/shareUtils'
+import { useDialogKeys } from '../utils/useDialogKeys'
+import { describePrepareError, usePrepared } from '../utils/usePrepared'
 
 type Layout = 'side-by-side' | 'top-bottom' | 'split-diagonal' | 'swipe-line'
 
 interface BeforeAfterCardProps {
   originalSrc: string
-  canvasRef: React.RefObject<HTMLCanvasElement | null>
+  renderFull: () => Promise<RenderResult>
   onClose: () => void
 }
 
@@ -15,6 +27,8 @@ const WATERMARK_TEXT = 'Edited with PhotosAI  ✦  photosai.vercel.app'
 const LABEL_FONT = 'bold 18px system-ui, -apple-system, sans-serif'
 const WATERMARK_FONT = '14px system-ui, -apple-system, sans-serif'
 const GAP = 8
+/** Longest side of each photo on the card, in pixels */
+const MAX_PHOTO_SIZE = 1200
 
 const LAYOUTS: { id: Layout; label: string; icon: React.ReactNode }[] = [
   {
@@ -64,9 +78,55 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = reject
+    img.onerror = () => reject(new Error('The original photo could not be opened'))
     img.src = src
   })
+}
+
+interface CardPhotos {
+  before: HTMLCanvasElement
+  after: HTMLCanvasElement
+}
+
+/** Both photos at card size. The original is cropped to the edited shape so it is not stretched. */
+async function prepareCardPhotos(originalSrc: string, renderFull: () => Promise<RenderResult>): Promise<CardPhotos> {
+  const [original, { canvas: edited }] = await Promise.all([loadImage(originalSrc), renderFull()])
+  const scale = Math.min(1, MAX_PHOTO_SIZE / Math.max(edited.width, edited.height))
+  const size = {
+    w: Math.max(1, Math.round(edited.width * scale)),
+    h: Math.max(1, Math.round(edited.height * scale)),
+  }
+  const draw = (photo: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas')
+    canvas.width = size.w
+    canvas.height = size.h
+    const ctx = canvas.getContext('2d')!
+    ctx.imageSmoothingQuality = 'high'
+    const p = computeExportPlacement({ w: photo.width, h: photo.height }, size, 'fill')
+    ctx.drawImage(photo, p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh)
+    return canvas
+  }
+  return { before: draw(original), after: draw(edited) }
+}
+
+function drawCard(layout: Layout, { before, after }: CardPhotos): HTMLCanvasElement {
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')!
+  switch (layout) {
+    case 'side-by-side':
+      generateSideBySide(ctx, before, after)
+      break
+    case 'top-bottom':
+      generateTopBottom(ctx, before, after)
+      break
+    case 'split-diagonal':
+      generateDiagonal(ctx, before, after)
+      break
+    case 'swipe-line':
+      generateSwipeLine(ctx, before, after)
+      break
+  }
+  return canvas
 }
 
 function drawLabel(
@@ -124,8 +184,8 @@ function drawWatermark(
 
 function generateSideBySide(
   ctx: CanvasRenderingContext2D,
-  origImg: HTMLImageElement,
-  editedImg: HTMLImageElement,
+  origImg: HTMLCanvasElement,
+  editedImg: HTMLCanvasElement,
 ) {
   const imgW = Math.max(origImg.width, editedImg.width)
   const imgH = Math.max(origImg.height, editedImg.height)
@@ -154,13 +214,12 @@ function generateSideBySide(
 
 function generateTopBottom(
   ctx: CanvasRenderingContext2D,
-  origImg: HTMLImageElement,
-  editedImg: HTMLImageElement,
+  origImg: HTMLCanvasElement,
+  editedImg: HTMLCanvasElement,
 ) {
   const imgW = Math.max(origImg.width, editedImg.width)
   const imgH = Math.max(origImg.height, editedImg.height)
   const totalW = imgW
-  const totalH = imgH * 2 + GAP + WATERMARK_HEIGHT
 
   const targetW = Math.max(1200, totalW)
   const scale = targetW / totalW
@@ -184,8 +243,8 @@ function generateTopBottom(
 
 function generateDiagonal(
   ctx: CanvasRenderingContext2D,
-  origImg: HTMLImageElement,
-  editedImg: HTMLImageElement,
+  origImg: HTMLCanvasElement,
+  editedImg: HTMLCanvasElement,
 ) {
   const w = editedImg.width
   const h = editedImg.height + WATERMARK_HEIGHT
@@ -219,8 +278,8 @@ function generateDiagonal(
 
 function generateSwipeLine(
   ctx: CanvasRenderingContext2D,
-  origImg: HTMLImageElement,
-  editedImg: HTMLImageElement,
+  origImg: HTMLCanvasElement,
+  editedImg: HTMLCanvasElement,
 ) {
   const w = editedImg.width
   const imgH = editedImg.height
@@ -271,108 +330,83 @@ function generateSwipeLine(
   drawWatermark(ctx, w, h)
 }
 
-export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfterCardProps) {
+interface Card {
+  layout: Layout
+  blob: Blob
+  url: string
+}
+
+export function BeforeAfterCard({ originalSrc, renderFull, onClose }: BeforeAfterCardProps) {
   const [layout, setLayout] = useState<Layout>('side-by-side')
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [card, setCard] = useState<Card | null>(null)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const hiddenCanvasRef = useRef<HTMLCanvasElement>(null)
   const hasNativeShare = supportsNativeShare()
 
-  const generateCard = useCallback(async (targetLayout: Layout): Promise<HTMLCanvasElement | null> => {
-    const canvas = hiddenCanvasRef.current
-    if (!canvas || !canvasRef.current) return null
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return null
-
-    const editedDataUrl = canvasRef.current.toDataURL('image/png')
-    const [origImg, editedImg] = await Promise.all([
-      loadImage(originalSrc),
-      loadImage(editedDataUrl),
-    ])
-
-    switch (targetLayout) {
-      case 'side-by-side':
-        generateSideBySide(ctx, origImg, editedImg)
-        break
-      case 'top-bottom':
-        generateTopBottom(ctx, origImg, editedImg)
-        break
-      case 'split-diagonal':
-        generateDiagonal(ctx, origImg, editedImg)
-        break
-      case 'swipe-line':
-        generateSwipeLine(ctx, origImg, editedImg)
-        break
-    }
-
-    return canvas
-  }, [canvasRef, originalSrc])
+  const preparePhotos = useCallback(() => prepareCardPhotos(originalSrc, renderFull), [originalSrc, renderFull])
+  const { value: photos, error: prepareError, retry } = usePrepared(preparePhotos)
+  const readyCard = card?.layout === layout ? card : null
 
   useEffect(() => {
+    if (!photos) return
     let cancelled = false
-    setPreviewUrl(null)
+    let url: string | null = null
 
-    generateCard(layout).then((canvas) => {
-      if (cancelled || !canvas) return
-      setPreviewUrl(canvas.toDataURL('image/png'))
-    })
-
-    return () => { cancelled = true }
-  }, [layout, generateCard])
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => window.removeEventListener('keydown', handleKey)
-  }, [onClose])
-
-  const handleDownload = useCallback(async () => {
-    try {
-      setError(null)
-      const canvas = await generateCard(layout)
-      if (!canvas) return
-      const url = canvas.toDataURL('image/png')
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `photosai-before-after-${layout}.png`
-      a.click()
-      setStatus('Downloaded!')
-      setTimeout(() => setStatus(null), 2000)
-    } catch {
-      setError('Download failed')
-    }
-  }, [layout, generateCard])
-
-  const handleCopy = useCallback(async () => {
-    try {
-      setError(null)
-      const canvas = await generateCard(layout)
-      if (!canvas) return
-      const blob = await canvasToBlob(canvas)
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-      setStatus('Copied!')
-      setTimeout(() => setStatus(null), 2000)
-    } catch {
-      setError('Could not copy image')
-    }
-  }, [layout, generateCard])
-
-  const handleShare = useCallback(async () => {
-    try {
-      setError(null)
-      const canvas = await generateCard(layout)
-      if (!canvas) return
-      await shareNative(canvas)
-      onClose()
-    } catch (e: unknown) {
-      if (e instanceof DOMException && e.name !== 'AbortError') {
-        setError('Sharing failed')
+    const generate = async (): Promise<void> => {
+      try {
+        const blob = await canvasToBlob(drawCard(layout, photos))
+        if (cancelled) return
+        url = URL.createObjectURL(blob)
+        setCard({ layout, blob, url })
+      } catch (e: unknown) {
+        console.error('Could not create the before/after card', e)
+        if (!cancelled) setError(describePrepareError(e))
       }
     }
-  }, [layout, generateCard, onClose])
+    void generate()
+
+    return () => {
+      cancelled = true
+      setCard(null)
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [layout, photos])
+
+  useDialogKeys(onClose)
+
+  const showStatus = (message: string): void => {
+    setStatus(message)
+    setTimeout(() => setStatus(null), 2000)
+  }
+
+  const handleDownload = (): void => {
+    if (!readyCard) return
+    setError(null)
+    downloadBlob(readyCard.blob, `photosai-before-after-${layout}.png`)
+    showStatus('Downloaded!')
+  }
+
+  const handleCopy = async (): Promise<void> => {
+    if (!readyCard) return
+    try {
+      setError(null)
+      await copyImageToClipboard(readyCard.blob)
+      showStatus('Copied!')
+    } catch (e: unknown) {
+      setError(describeCopyError(e))
+    }
+  }
+
+  const handleShare = async (): Promise<void> => {
+    if (!readyCard) return
+    try {
+      setError(null)
+      await shareNative(readyCard.blob)
+      onClose()
+    } catch (e: unknown) {
+      setError(describeShareError(e))
+    }
+  }
 
   return (
     <div
@@ -398,7 +432,7 @@ export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfter
           {LAYOUTS.map((l) => (
             <button
               key={l.id}
-              onClick={() => setLayout(l.id)}
+              onClick={() => { setLayout(l.id); setError(null) }}
               className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
                 layout === l.id
                   ? 'bg-purple-600 text-white'
@@ -412,24 +446,27 @@ export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfter
         </div>
 
         {/* Error */}
-        {error && (
-          <div className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm shrink-0">
-            {error}
+        {(prepareError || error) && (
+          <div role="alert" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm shrink-0">
+            {prepareError || error}
+            {prepareError && (
+              <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
+            )}
           </div>
         )}
 
         {/* Preview */}
         <div className="px-5 pb-4 flex-1 min-h-0 flex items-center justify-center overflow-auto">
-          {previewUrl ? (
+          {readyCard ? (
             <img
-              src={previewUrl}
+              src={readyCard.url}
               alt={`Before/After ${layout}`}
               className="max-w-full max-h-[50vh] rounded-lg border border-zinc-700/50 object-contain"
               draggable={false}
             />
           ) : (
             <div className="flex items-center justify-center h-48 text-zinc-500 text-sm">
-              Generating preview…
+              {prepareError || error ? 'No preview' : 'Generating preview…'}
             </div>
           )}
         </div>
@@ -445,7 +482,8 @@ export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfter
         <div className="px-5 pb-5 flex gap-3 shrink-0">
           <button
             onClick={handleDownload}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium transition-colors"
+            disabled={!readyCard}
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
@@ -457,7 +495,8 @@ export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfter
 
           <button
             onClick={handleCopy}
-            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors"
+            disabled={!readyCard}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
@@ -469,7 +508,8 @@ export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfter
           {hasNativeShare && (
             <button
               onClick={handleShare}
-              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors"
+              disabled={!readyCard}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8" />
@@ -481,9 +521,6 @@ export function BeforeAfterCard({ originalSrc, canvasRef, onClose }: BeforeAfter
           )}
         </div>
       </div>
-
-      {/* Hidden canvas for generation */}
-      <canvas ref={hiddenCanvasRef} className="hidden" />
     </div>
   )
 }

@@ -60,7 +60,7 @@ export async function generateFilterPreviews(imageSrc: string): Promise<Record<s
   const previews: Record<string, string> = {}
 
   for (const preset of FILTER_PRESETS) {
-    if ((preset as any).ops.length === 0) {
+    if (preset.ops.length === 0) {
       ctx.putImageData(baseData, 0, 0)
     } else {
       const copy = new ImageData(
@@ -68,7 +68,7 @@ export async function generateFilterPreviews(imageSrc: string): Promise<Record<s
         THUMB_SIZE,
         THUMB_SIZE
       )
-      applyPixelFilters(copy, (preset as any).ops)
+      applyPixelFilters(copy, preset.ops)
       ctx.putImageData(copy, 0, 0)
     }
     previews[preset.id] = canvas.toDataURL('image/jpeg', 0.7)

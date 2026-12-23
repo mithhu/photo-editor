@@ -5,6 +5,7 @@
  * All functions accept keypoints directly — caller handles face detection.
  */
 
+import { blurCanvas } from './blur'
 import { FACE_REGIONS } from './faceMesh'
 import type { FaceKeypoint, MakeupSettings, MakeupItem } from '../types'
 
@@ -57,10 +58,7 @@ function applyLipstick(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
   octx.fillStyle = `rgba(${r},${g},${b},1)`
   drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.lips)
 
-  const feathered = new OffscreenCanvas(canvas.width, canvas.height)
-  const fctx = feathered.getContext('2d') as OffscreenCanvasRenderingContext2D
-  fctx.filter = 'blur(3px)'
-  fctx.drawImage(overlay, 0, 0)
+  const feathered = blurCanvas(overlay, 3)
 
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'
@@ -88,10 +86,7 @@ function applyBlush(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: Face
   drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.leftCheek)
   drawRegion(octx as unknown as CanvasRenderingContext2D, keypoints, FACE_REGIONS.rightCheek)
 
-  const feathered = new OffscreenCanvas(canvas.width, canvas.height)
-  const fctx = feathered.getContext('2d') as OffscreenCanvasRenderingContext2D
-  fctx.filter = 'blur(15px)'
-  fctx.drawImage(overlay, 0, 0)
+  const feathered = blurCanvas(overlay, 15)
 
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'
@@ -128,10 +123,7 @@ function applyEyeliner(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: F
     octx.stroke()
   }
 
-  const feathered = new OffscreenCanvas(canvas.width, canvas.height)
-  const fctx = feathered.getContext('2d') as OffscreenCanvasRenderingContext2D
-  fctx.filter = 'blur(1px)'
-  fctx.drawImage(overlay, 0, 0)
+  const feathered = blurCanvas(overlay, 1)
 
   ctx.globalAlpha = alpha
   ctx.drawImage(feathered, 0, 0)
@@ -168,10 +160,7 @@ function applyEyeshadow(canvas: HTMLCanvasElement | OffscreenCanvas, keypoints: 
     octx.fill()
   }
 
-  const feathered = new OffscreenCanvas(canvas.width, canvas.height)
-  const fctx = feathered.getContext('2d') as OffscreenCanvasRenderingContext2D
-  fctx.filter = 'blur(8px)'
-  fctx.drawImage(overlay, 0, 0)
+  const feathered = blurCanvas(overlay, 8)
 
   ctx.globalAlpha = alpha
   ctx.globalCompositeOperation = 'multiply'

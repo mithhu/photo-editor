@@ -1,14 +1,16 @@
-let model: any = null
+import type { BlazeFaceModel, NormalizedFace } from '@tensorflow-models/blazeface'
 
-async function loadModel(): Promise<any> {
+let model: BlazeFaceModel | null = null
+
+async function loadModel(): Promise<BlazeFaceModel> {
   if (!model) {
     const tf = await import('@tensorflow/tfjs')
     await tf.ready()
     const blazeface = await import('@tensorflow-models/blazeface')
     try {
       model = await blazeface.load()
-    } catch (e: any) {
-      throw new Error(`BlazeFace model failed to load: ${e.message}. Check your network connection.`)
+    } catch (e: unknown) {
+      throw new Error(`BlazeFace model failed to load: ${e instanceof Error ? e.message : String(e)}. Check your network connection.`)
     }
   }
   return model
@@ -24,6 +26,12 @@ interface CropRegion {
   y: number
   w: number
   h: number
+}
+
+function toPoint(corner: NormalizedFace['topLeft']): [number, number] {
+  if (Array.isArray(corner)) return corner
+  const [x, y] = corner.dataSync()
+  return [x, y]
 }
 
 export async function detectFaces(imageSrcOrElement: string | HTMLImageElement): Promise<FaceBox[]> {
@@ -47,19 +55,11 @@ export async function detectFaces(imageSrcOrElement: string | HTMLImageElement):
   }
 
   const m = await loadModel()
-  const faces: any[] = await m.estimateFaces(img, false, false, true)
-
-  return faces.map((f: any) => ({
-    topLeft: Array.isArray(f.topLeft) ? f.topLeft : [f.topLeft.dataSync()[0], f.topLeft.dataSync()[1]],
-    bottomRight: Array.isArray(f.bottomRight)
-      ? f.bottomRight
-      : [f.bottomRight.dataSync()[0], f.bottomRight.dataSync()[1]],
-  })) as FaceBox[]
+  const faces = await m.estimateFaces(img, false, false, true)
+  return faces.map((f) => ({ topLeft: toPoint(f.topLeft), bottomRight: toPoint(f.bottomRight) }))
 }
 
-/** Portrait-friendly aspect ratios: 3:4 ≈ 0.75, 4:5 = 0.8 */
 const PORTRAIT_RATIO_3_4: number = 3 / 4
-const PORTRAIT_RATIO_4_5: number = 4 / 5
 
 export function computePortraitCrop(
   faces: FaceBox[],

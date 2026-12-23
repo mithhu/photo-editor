@@ -1,4 +1,6 @@
-let model: any = null
+import type { ObjectDetection } from '@tensorflow-models/coco-ssd'
+
+let model: ObjectDetection | null = null
 
 const isDev: boolean = typeof window !== 'undefined' && window.location.hostname === 'localhost'
 
@@ -15,7 +17,7 @@ interface CropRegion {
   h: number
 }
 
-async function loadModel(): Promise<any> {
+async function loadModel(): Promise<ObjectDetection> {
   if (!model) {
     const tf = await import('@tensorflow/tfjs')
     await tf.ready()
@@ -25,8 +27,8 @@ async function loadModel(): Promise<any> {
         ? { modelUrl: '/proxy-tfjs-models/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json' }
         : undefined
       model = await cocoSsd.load(config)
-    } catch (e: any) {
-      throw new Error(`COCO-SSD model failed to load: ${e.message}. Check your network connection.`)
+    } catch (e: unknown) {
+      throw new Error(`COCO-SSD model failed to load: ${e instanceof Error ? e.message : String(e)}. Check your network connection.`)
     }
   }
   return model

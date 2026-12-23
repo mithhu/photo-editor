@@ -1,6 +1,12 @@
-let styleNet: any = null
-let transformNet: any = null
-let _tf: any = null
+import { cloneToCanvas } from '../render/retouch'
+import type * as TF from '@tensorflow/tfjs'
+
+const STYLE_SIZE = 256
+const CONTENT_SIZE = 384
+
+let styleNet: TF.GraphModel | null = null
+let transformNet: TF.GraphModel | null = null
+let _tf: typeof TF | null = null
 
 const isDev: boolean = typeof window !== 'undefined' && window.location.hostname === 'localhost'
 const STYLE_MODEL_BASE: string = isDev
@@ -13,18 +19,18 @@ const TRANSFORM_NET_URL: string = `${STYLE_MODEL_BASE}/saved_model_transformer_s
 const STYLE_NET_IDB: string = 'indexeddb://style-transfer-style-net'
 const TRANSFORM_NET_IDB: string = 'indexeddb://style-transfer-transform-net'
 
-async function getTf(): Promise<any> {
+async function getTf(): Promise<typeof TF> {
   if (!_tf) _tf = await import('@tensorflow/tfjs')
   return _tf
 }
 
 async function loadFromCacheOrNetwork(
-  tf: any,
+  tf: typeof TF,
   remoteUrl: string,
   idbKey: string,
   onProgress: ((msg: string) => void) | undefined,
   label: string
-): Promise<any> {
+): Promise<TF.GraphModel> {
   try {
     const cached = await tf.loadGraphModel(idbKey)
     onProgress?.(`${label} loaded from cache`)
@@ -55,8 +61,8 @@ async function loadModels(onProgress?: (msg: string) => void): Promise<void> {
       styleNet = await loadFromCacheOrNetwork(
         tf, STYLE_NET_URL, STYLE_NET_IDB, onProgress, 'Style model (~10 MB)'
       )
-    } catch (e: any) {
-      throw new Error(`Style model failed to load: ${e.message}. Check your network connection.`)
+    } catch (e: unknown) {
+      throw new Error(`Style model failed to load: ${e instanceof Error ? e.message : e}. Check your network connection.`)
     }
   }
 
@@ -65,14 +71,15 @@ async function loadModels(onProgress?: (msg: string) => void): Promise<void> {
       transformNet = await loadFromCacheOrNetwork(
         tf, TRANSFORM_NET_URL, TRANSFORM_NET_IDB, onProgress, 'Transform model (~2.5 MB)'
       )
-    } catch (e: any) {
-      throw new Error(`Transform model failed to load: ${e.message}. Check your network connection.`)
+    } catch (e: unknown) {
+      throw new Error(`Transform model failed to load: ${e instanceof Error ? e.message : e}. Check your network connection.`)
     }
   }
 }
 
+/** Restyle a photo. The result has the photo's size, but painted detail comes from a 384px model. */
 export async function applyStyleTransfer(
-  contentCanvas: HTMLCanvasElement,
+  photoSrc: string,
   styleImageSrc: string,
   strength: number = 1.0,
   onProgress?: (msg: string) => void
@@ -83,43 +90,51 @@ export async function applyStyleTransfer(
 
   onProgress?.('Processing style...')
 
-  const styleImg = await loadImage(styleImageSrc)
-
-  const styleTensor = tf.browser.fromPixels(styleImg).toFloat().div(255).expandDims()
-  const styleResized = tf.image.resizeBilinear(styleTensor, [256, 256])
-  const styleBottleneck = styleNet.predict(styleResized)
+  const [photo, styleImg] = await Promise.all([
+    loadImage(photoSrc, 'Failed to load your photo.'),
+    loadImage(styleImageSrc, 'Failed to load style image. The image URL may have CORS restrictions.'),
+  ])
 
   onProgress?.('Applying style...')
 
-  const contentTensor = tf.browser.fromPixels(contentCanvas).toFloat().div(255).expandDims()
-  const contentResized = tf.image.resizeBilinear(contentTensor, [384, 384])
+  // Shrink before making a tensor: a whole photo as floats can exhaust GPU memory.
+  const small = document.createElement('canvas')
+  small.width = CONTENT_SIZE
+  small.height = CONTENT_SIZE
+  const smallCtx = small.getContext('2d')!
+  smallCtx.imageSmoothingQuality = 'high'
+  smallCtx.drawImage(photo, 0, 0, CONTENT_SIZE, CONTENT_SIZE)
 
-  const stylized = transformNet.predict([contentResized, styleBottleneck])
-
-  const blended = strength < 1
-    ? tf.add(tf.mul(stylized, strength), tf.mul(contentResized, 1 - strength))
-    : stylized
-
-  const resultResized = tf.image.resizeBilinear(blended, [contentCanvas.height, contentCanvas.width])
+  const stylized = tf.tidy(() => {
+    const style = tf.browser.fromPixels(styleImg).toFloat().div(255).expandDims<TF.Tensor4D>()
+    const bottleneck = styleNet!.predict(tf.image.resizeBilinear(style, [STYLE_SIZE, STYLE_SIZE])) as TF.Tensor
+    const content = tf.browser.fromPixels(small).toFloat().div(255).expandDims()
+    const output = transformNet!.predict([content, bottleneck]) as TF.Tensor
+    return output.squeeze<TF.Tensor3D>().clipByValue(0, 1) as TF.Tensor3D
+  })
 
   onProgress?.('Rendering...')
 
-  const resultCanvas = document.createElement('canvas')
-  resultCanvas.width = contentCanvas.width
-  resultCanvas.height = contentCanvas.height
-  await tf.browser.toPixels(resultResized.squeeze(), resultCanvas)
+  await tf.browser.toPixels(stylized, small)
+  stylized.dispose()
 
-  tf.dispose([styleTensor, styleResized, styleBottleneck, contentTensor, contentResized, stylized, blended, resultResized])
+  const result = cloneToCanvas(photo)
+  const ctx = result.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  // Paint over the photo only, so a removed background stays transparent.
+  ctx.globalCompositeOperation = 'source-atop'
+  ctx.globalAlpha = Math.min(1, strength)
+  ctx.drawImage(small, 0, 0, result.width, result.height)
 
-  return resultCanvas.toDataURL('image/png')
+  return result.toDataURL('image/png')
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+function loadImage(src: string, errorMessage: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error(`Failed to load style image. The image URL may have CORS restrictions.`))
+    img.onerror = () => reject(new Error(errorMessage))
     img.src = src
   })
 }

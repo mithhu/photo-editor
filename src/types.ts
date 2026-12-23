@@ -151,7 +151,34 @@ export interface BrushStroke {
   points: { x: number; y: number }[]
 }
 
+export type SelectionOp = 'erase' | 'desaturate' | 'brighten' | 'darken'
+
+/** Clone/heal stroke. All values are fractions of the source photo's size. */
+export interface HealOp {
+  type: 'heal'
+  points: { x: number; y: number }[]
+  /** Offset from the painted spot to the sampled spot */
+  dx: number
+  dy: number
+  /** Fraction of the source width */
+  radius: number
+}
+
+/** Edit limited to a wand selection; the mask covers the whole source photo. */
+export interface SelectionEdit {
+  type: 'selection'
+  op: SelectionOp
+  /** One byte per pixel. A plain buffer, as React's dev build walks typed arrays item by item */
+  mask: ArrayBuffer
+  width: number
+  height: number
+}
+
+export type RetouchOp = HealOp | SelectionEdit
+
 export interface EditState {
+  /** Healing and selection edits, replayed onto the original photo in order */
+  retouch: RetouchOp[]
   brightness: number
   contrast: number
   saturation: number
@@ -179,7 +206,9 @@ export interface EditState {
   perspective: Perspective
   brushStrokes: BrushStroke[]
   drawingMode: 'brush' | 'eraser' | 'heal' | 'wand' | 'blur' | 'picker' | null
-  selectionMask: Uint8Array | null
+  selectionMask: ArrayBuffer | null
+  /** Pixel dimensions of selectionMask */
+  selectionSize: { w: number; h: number } | null
   wandTolerance: number
   healSource: { x: number; y: number } | null
   brushColor: string

@@ -748,6 +748,7 @@ uniform float u_time;
 
 // Film grain
 uniform float u_filmGrainAmount;
+uniform float u_filmGrainSize;
 
 float hash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -789,7 +790,7 @@ void main() {
   // Film grain
   if (u_filmGrainAmount > 0.0) {
     float strength = u_filmGrainAmount * 40.0 / 255.0;
-    float noise = (hash(v_uv * u_resolution + u_time * 1.7) - 0.5) * strength;
+    float noise = (hash(floor(v_uv * u_resolution / u_filmGrainSize) + u_time * 1.7) - 0.5) * strength;
     c += noise;
   }
 
@@ -801,7 +802,7 @@ void main() {
     c *= vig;
   }
 
-  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), texture2D(u_sharp, v_uv).a);
 }
 `
 
@@ -812,8 +813,9 @@ let _canvas: HTMLCanvasElement | null = null
 let _programs: Record<string, WebGLProgram> = {}
 let _uniforms: Record<string, Record<string, WebGLUniformLocation | null>> = {}
 let _sourceTexture: WebGLTexture | null = null
-let _fbos: (WebGLFramebuffer | null)[] = [null, null]
-let _fboTextures: (WebGLTexture | null)[] = [null, null]
+let _fbos: (WebGLFramebuffer | null)[] = []
+// 0-1: ping-pong for colour passes. 2-3: blur only, so blurring never overwrites the sharp image.
+let _fboTextures: (WebGLTexture | null)[] = []
 let _curvesTexture: WebGLTexture | null = null
 let _quadBuf: WebGLBuffer | null = null
 let _lastW: number = 0, _lastH: number = 0
@@ -863,11 +865,14 @@ function setupTexture(gl: WebGLRenderingContext): WebGLTexture | null {
   return tex
 }
 
-function ensureFBOs(gl: WebGLRenderingContext, w: number, h: number): void {
-  if (_lastW === w && _lastH === h && _fbos[0]) return
-  for (let i = 0; i < 2; i++) {
-    if (_fbos[i]) gl.deleteFramebuffer(_fbos[i])
-    if (_fboTextures[i]) gl.deleteTexture(_fboTextures[i])
+function ensureFBOs(gl: WebGLRenderingContext, w: number, h: number, count: number): void {
+  if (_lastW !== w || _lastH !== h) {
+    _fbos.forEach((f) => gl.deleteFramebuffer(f))
+    _fboTextures.forEach((t) => gl.deleteTexture(t))
+    _fbos = []
+    _fboTextures = []
+  }
+  for (let i = _fbos.length; i < count; i++) {
     _fboTextures[i] = setupTexture(gl)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     _fbos[i] = gl.createFramebuffer()
@@ -958,7 +963,7 @@ export function initWebGL(): boolean {
       'u_tsMode', 'u_tsPosition', 'u_tsSize', 'u_tsBlur',
       'u_vignette',
       'u_grainAmount', 'u_grainSize', 'u_time',
-      'u_filmGrainAmount',
+      'u_filmGrainAmount', 'u_filmGrainSize',
     ])
 
     return true
@@ -971,6 +976,24 @@ export function initWebGL(): boolean {
 
 export function isWebGLAvailable(): boolean {
   return !!_gl || initWebGL()
+}
+
+export function getMaxTextureSize(): number {
+  if (!isWebGLAvailable()) return 4096
+  return Math.min(_gl!.getParameter(_gl!.MAX_TEXTURE_SIZE), _gl!.getParameter(_gl!.MAX_RENDERBUFFER_SIZE)) || 4096
+}
+
+/** Forget a lost context so the next render builds a fresh one. */
+function resetWebGL(): void {
+  _gl?.getExtension('WEBGL_lose_context')?.loseContext()
+  _gl = null
+  _canvas = null
+  _programs = {}
+  _uniforms = {}
+  _fbos = []
+  _fboTextures = []
+  _lastW = 0
+  _lastH = 0
 }
 
 // ─── Curve LUT baking ────────────────────────────────────────────────
@@ -1094,6 +1117,8 @@ export interface WebGLRenderParams {
   grain?: Grain
   filmGrain?: number
   tiltShift?: Partial<TiltShift>
+  /** Output pixels per preview pixel. Keeps grain, blur and sharpening the size seen on screen. */
+  effectScale?: number
 }
 
 // ─── Main render function ────────────────────────────────────────────
@@ -1103,16 +1128,23 @@ export interface WebGLRenderParams {
  * Returns the WebGL output canvas or null on failure.
  */
 export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRenderParams): HTMLCanvasElement | null {
-  if (!_gl) { if (!initWebGL()) return null }
+  if (_gl?.isContextLost()) resetWebGL()
+  if (!_gl && !initWebGL()) return null
   const gl = _gl!
+  while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost()) { /* discard errors from earlier renders */ }
 
   const w: number = sourceCanvas.width
   const h: number = sourceCanvas.height
-  _canvas!.width = w
-  _canvas!.height = h
+  if (Math.max(w, h) > getMaxTextureSize()) return null
+  if (_canvas!.width !== w || _canvas!.height !== h) {
+    _canvas!.width = w
+    _canvas!.height = h
+  }
+  // Browsers may silently hand out a smaller buffer than requested.
+  if (gl.drawingBufferWidth !== w || gl.drawingBufferHeight !== h) return null
   gl.viewport(0, 0, w, h)
 
-  ensureFBOs(gl, w, h)
+  ensureFBOs(gl, w, h, (params.tiltShift?.blur ?? 0) > 0 ? 4 : 2)
 
   gl.bindTexture(gl.TEXTURE_2D, _sourceTexture)
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
@@ -1122,14 +1154,15 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
   let readTex: WebGLTexture | null = _sourceTexture
   let pingPong: number = 0
 
-  function renderPass(programName: string, setupFn: (u: Record<string, WebGLUniformLocation | null>) => void): void {
+  function renderPass(programName: string, setupFn: (u: Record<string, WebGLUniformLocation | null>) => void, bank = 0): void {
+    const target = bank + pingPong
     const u = activateProgram(gl, programName)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, _fbos[pingPong])
+    gl.bindFramebuffer(gl.FRAMEBUFFER, _fbos[target])
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, readTex)
     setupFn(u)
     drawQuad(gl)
-    readTex = _fboTextures[pingPong]
+    readTex = _fboTextures[target]
     pingPong = 1 - pingPong
   }
 
@@ -1143,7 +1176,7 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     chromaticAberration = 0,
     sharpen = 0, emboss = 0,
     vignette = 0, grain, filmGrain = 0,
-    tiltShift,
+    tiltShift, effectScale = 1,
   } = params
 
   renderPass('color', (u) => {
@@ -1157,7 +1190,7 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1f(u['u_vibrance'], vibrance)
     gl.uniform1f(u['u_clarity'], clarity)
     gl.uniform1f(u['u_dehaze'], dehaze)
-    gl.uniform1f(u['u_caShift'], chromaticAberration)
+    gl.uniform1f(u['u_caShift'], chromaticAberration * effectScale)
 
     const ops: FilterOp[] = filterOps || []
     gl.uniform1i(u['u_filterCount'], Math.min(ops.length, 6))
@@ -1240,7 +1273,7 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
   if (sharpen > 0 || emboss > 0) {
     renderPass('convolve', (u) => {
       gl.uniform1i(u['u_image'], 0)
-      gl.uniform2f(u['u_texelSize'], 1.0 / w, 1.0 / h)
+      gl.uniform2f(u['u_texelSize'], effectScale / w, effectScale / h)
       gl.uniform1f(u['u_sharpen'], sharpen)
       gl.uniform1f(u['u_emboss'], emboss)
     })
@@ -1255,27 +1288,20 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
   let blurredTex: WebGLTexture | null = readTex
 
   if (tsBlur > 0) {
+    const blur = (radius: number, step: number): void => {
+      for (const pass of ['blurH', 'blurV']) {
+        renderPass(pass, (u) => {
+          gl.uniform1i(u['u_image'], 0)
+          gl.uniform2f(u['u_texelSize'], step / w, step / h)
+          gl.uniform1f(u['u_blurRadius'], radius)
+        }, 2)
+      }
+    }
     const blurRadius: number = Math.min(tsBlur, 20)
-    renderPass('blurH', (u) => {
-      gl.uniform1i(u['u_image'], 0)
-      gl.uniform2f(u['u_texelSize'], 1.0 / w, 1.0 / h)
-      gl.uniform1f(u['u_blurRadius'], blurRadius)
-    })
-    renderPass('blurV', (u) => {
-      gl.uniform1i(u['u_image'], 0)
-      gl.uniform2f(u['u_texelSize'], 1.0 / w, 1.0 / h)
-      gl.uniform1f(u['u_blurRadius'], blurRadius)
-    })
-    renderPass('blurH', (u) => {
-      gl.uniform1i(u['u_image'], 0)
-      gl.uniform2f(u['u_texelSize'], 1.0 / w, 1.0 / h)
-      gl.uniform1f(u['u_blurRadius'], blurRadius)
-    })
-    renderPass('blurV', (u) => {
-      gl.uniform1i(u['u_image'], 0)
-      gl.uniform2f(u['u_texelSize'], 1.0 / w, 1.0 / h)
-      gl.uniform1f(u['u_blurRadius'], blurRadius)
-    })
+    blur(blurRadius, effectScale)
+    blur(blurRadius, effectScale)
+    // Wide steps skip pixels; a small dense blur removes the pattern they leave.
+    if (effectScale > 1) blur(Math.min(20, Math.ceil(effectScale)), 1)
     blurredTex = readTex
     readTex = sharpTex
   }
@@ -1298,9 +1324,10 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1f(u['u_tsBlur'], tsBlur)
     gl.uniform1f(u['u_vignette'], vignette)
     gl.uniform1f(u['u_grainAmount'], grain?.amount || 0)
-    gl.uniform1f(u['u_grainSize'], grain?.size || 1)
+    gl.uniform1f(u['u_grainSize'], (grain?.size || 1) * effectScale)
     gl.uniform1f(u['u_time'], (performance.now() % 10000) / 10000)
     gl.uniform1f(u['u_filmGrainAmount'], filmGrain)
+    gl.uniform1f(u['u_filmGrainSize'], Math.max(1, effectScale))
 
     drawQuad(gl)
   } else {
@@ -1323,9 +1350,15 @@ export function renderWithWebGL(sourceCanvas: HTMLCanvasElement, params: WebGLRe
     gl.uniform1f(u['u_grainSize'], 1.0)
     gl.uniform1f(u['u_time'], 0.0)
     gl.uniform1f(u['u_filmGrainAmount'], 0.0)
+    gl.uniform1f(u['u_filmGrainSize'], 1.0)
     drawQuad(gl)
   }
 
+  // Running out of graphics memory leaves a blank canvas and raises no exception.
+  if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) {
+    resetWebGL()
+    return null
+  }
   return _canvas
 }
 

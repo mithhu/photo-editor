@@ -16,10 +16,12 @@ interface WorkerParams {
   glitch?: number
   oilPaint?: number
   lut?: LUT3D | null
+  effectScale?: number
 }
 
 interface WorkerMessage {
   type: string
+  id: number
   data: ArrayBuffer
   width: number
   height: number
@@ -62,11 +64,12 @@ function applyLUT3D(d: Uint8ClampedArray, lut: LUT3D): void {
 }
 
 self.onmessage = function (e: MessageEvent<WorkerMessage>) {
-  const { type, data, width, height, params } = e.data
+  const { type, id, data, width, height, params } = e.data
 
   if (type === 'processPixels') {
     const d = new Uint8ClampedArray(data)
     const { glitch, oilPaint, lut } = params
+    const scale: number = params.effectScale || 1
 
     // LUT 3D
     if (lut) applyLUT3D(d, lut)
@@ -78,13 +81,14 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
       const src = new Uint8ClampedArray(d)
       const w = width, h = height
       const numSlices: number = Math.floor(2 + intensity * 20)
-      let seed: number = w * h
+      let seed: number = 48271 // fixed, so preview and export glitch the same way
       const rand = (): number => { seed = (seed * 16807 + 0) % 2147483647; return seed / 2147483647 }
 
       for (let s = 0; s < numSlices; s++) {
-        const sliceY: number = Math.floor(rand() * h)
-        const sliceH: number = Math.floor(1 + rand() * intensity * 30)
-        const offset: number = Math.floor((rand() - 0.5) * intensity * w * 0.3)
+        // Positions are picked in preview pixels, then scaled, so every size matches.
+        const sliceY: number = Math.round(Math.floor((rand() * h) / scale) * scale)
+        const sliceH: number = Math.max(1, Math.round(Math.floor(1 + rand() * intensity * 30) * scale))
+        const offset: number = Math.round(Math.floor(((rand() - 0.5) * intensity * w * 0.3) / scale) * scale)
 
         for (let dy = 0; dy < sliceH && sliceY + dy < h; dy++) {
           const y = sliceY + dy
@@ -100,12 +104,15 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
       }
 
       if (intensity > 0.3) {
-        const channelShift: number = Math.floor(intensity * 8)
-        for (let y = 0; y < h; y += Math.floor(3 + rand() * 10)) {
-          for (let x = 0; x < w; x++) {
-            const i = (y * w + x) * 4
-            const rx: number = Math.min(w - 1, x + channelShift)
-            d[i] = src[(y * w + rx) * 4]
+        const channelShift: number = Math.round(Math.floor(intensity * 8) * scale)
+        const line = Math.max(1, Math.round(scale))
+        for (let previewY = 0; previewY * scale < h; previewY += Math.floor(3 + rand() * 10)) {
+          const top = Math.round(previewY * scale)
+          for (let y = top; y < Math.min(h, top + line); y++) {
+            for (let x = 0; x < w; x++) {
+              const rx: number = Math.min(w - 1, x + channelShift)
+              d[(y * w + x) * 4] = src[(y * w + rx) * 4]
+            }
           }
         }
       }
@@ -116,18 +123,22 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
     if (oilRadius > 0) {
       const src = new Uint8ClampedArray(d)
       const w = width, h = height
-      const r: number = Math.min(oilRadius, 5)
+      // Sample the same number of points at any size, spread over the scaled radius.
+      const step: number = Math.max(1, Math.round(scale))
+      const r: number = Math.max(1, Math.round(Math.min(oilRadius, 5) * Math.max(scale / step, 0.5))) * step
       const levels = 20
+
+      const bins = new Uint32Array(levels)
+      const binR = new Float32Array(levels)
+      const binG = new Float32Array(levels)
+      const binB = new Float32Array(levels)
 
       for (let y = r; y < h - r; y++) {
         for (let x = r; x < w - r; x++) {
-          const bins = new Uint32Array(levels)
-          const binR = new Float32Array(levels)
-          const binG = new Float32Array(levels)
-          const binB = new Float32Array(levels)
+          bins.fill(0); binR.fill(0); binG.fill(0); binB.fill(0)
 
-          for (let dy = -r; dy <= r; dy++) {
-            for (let dx = -r; dx <= r; dx++) {
+          for (let dy = -r; dy <= r; dy += step) {
+            for (let dx = -r; dx <= r; dx += step) {
               const si = ((y + dy) * w + (x + dx)) * 4
               const intns: number = Math.floor(((src[si] + src[si + 1] + src[si + 2]) / 3) * levels / 256)
               const bin: number = Math.min(levels - 1, intns)
@@ -153,6 +164,6 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
       }
     }
 
-    self.postMessage({ type: 'pixelsProcessed', data: d.buffer, width, height }, [d.buffer] as any)
+    self.postMessage({ type: 'pixelsProcessed', id, data: d.buffer, width, height }, [d.buffer])
   }
 }

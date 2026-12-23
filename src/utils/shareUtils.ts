@@ -10,20 +10,29 @@ export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   })
 }
 
-export async function canvasToFile(canvas: HTMLCanvasElement, filename: string = 'edited-photo.png'): Promise<File> {
-  const blob: Blob = await canvasToBlob(canvas)
-  return new File([blob], filename, { type: 'image/png' })
-}
-
-export async function copyImageToClipboard(canvas: HTMLCanvasElement): Promise<void> {
-  const blob: Blob = await canvasToBlob(canvas)
+/**
+ * Call directly from a click handler: Safari only allows copying when the
+ * ClipboardItem is created during the click, so the image may still be a promise.
+ */
+export async function copyImageToClipboard(image: Blob | Promise<Blob>): Promise<void> {
   await navigator.clipboard.write([
-    new ClipboardItem({ 'image/png': blob }),
+    new ClipboardItem({ 'image/png': Promise.resolve(image) }),
   ])
 }
 
-export async function shareNative(canvas: HTMLCanvasElement): Promise<void> {
-  const file: File = await canvasToFile(canvas)
+export function describeCopyError(err: unknown): string {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard) {
+    return 'This browser cannot copy images. Export the photo instead.'
+  }
+  if (err instanceof Error && err.name === 'NotAllowedError') {
+    return 'Your browser blocked copying. Allow clipboard access for this site, then try again.'
+  }
+  return 'The image could not be copied. Try again, or export the photo instead.'
+}
+
+/** The image must be ready before the click, or browsers may refuse to share it. */
+export async function shareNative(image: Blob, filename: string = 'edited-photo.png'): Promise<void> {
+  const file: File = new File([image], filename, { type: 'image/png' })
   if (!navigator.canShare?.({ files: [file] })) {
     throw new Error('Native sharing not supported')
   }
@@ -32,6 +41,24 @@ export async function shareNative(canvas: HTMLCanvasElement): Promise<void> {
     title: 'PhotosAI',
     text: SHARE_TEXT,
   })
+}
+
+/** Null when the person simply closed the share sheet. */
+export function describeShareError(err: unknown): string | null {
+  if (err instanceof Error && err.name === 'AbortError') return null
+  if (err instanceof Error && err.name === 'NotAllowedError') {
+    return 'Your browser blocked sharing. Please press Share again.'
+  }
+  return 'This photo could not be shared. Try copying or exporting it instead.'
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url: string = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.download = filename
+  link.href = url
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 export function supportsNativeShare(): boolean {

@@ -26,6 +26,17 @@ interface FilterSuggestion {
   preset: string
 }
 
+/** Object URLs stop working once revoked, so undo and autosave need the data itself. */
+async function toDataUrl(objectUrl: string): Promise<string> {
+  const blob = await (await fetch(objectUrl)).blob()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(new Error('Could not read the new image'))
+    reader.readAsDataURL(blob)
+  })
+}
+
 interface AIToolsPanelProps {
   imageSrc: string | null
   onImageReplace: (dataUrl: string) => void
@@ -96,7 +107,7 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
       if (bgRemovedUrlRef.current) URL.revokeObjectURL(bgRemovedUrlRef.current)
       bgRemovedUrlRef.current = resultUrl
       setBgRemovedUrl(resultUrl)
-      onImageReplace(resultUrl)
+      onImageReplace(await toDataUrl(resultUrl))
     } catch (err: unknown) {
       setBgError(err instanceof Error ? err.message : 'Background removal failed')
     } finally {
@@ -166,13 +177,13 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
   }
 
   const handleStyleTransfer = async (styleUrl: string): Promise<void> => {
-    if (!canvasRef?.current) return
+    if (!imageSrc) return
     setStyleLoading(true)
     setStyleError(null)
     setStyleStatus('Starting...')
     try {
       const resultUrl = await applyStyleTransfer(
-        canvasRef.current,
+        imageSrc,
         styleUrl,
         styleStrength,
         (status: string) => setStyleStatus(status)
@@ -186,11 +197,13 @@ export function AIToolsPanel({ imageSrc, onImageReplace, canvasRef, onApplyChang
     }
   }
 
-  const handleCustomStyleUpload = (e: ChangeEvent<HTMLInputElement>): void => {
+  const handleCustomStyleUpload = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
     const url = URL.createObjectURL(file)
-    handleStyleTransfer(url)
+    await handleStyleTransfer(url)
+    URL.revokeObjectURL(url)
   }
 
   const handleUpscale = async (): Promise<void> => {

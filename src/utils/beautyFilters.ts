@@ -9,6 +9,7 @@
  * Skin blur uses a fast O(n*r) separable two-pass approach.
  */
 
+import { blurCanvas } from './blur'
 import type { FaceKeypoint, BeautySettings } from '../types'
 import { FACE_REGIONS } from './faceMesh'
 
@@ -47,20 +48,14 @@ function createMultiRegionMask(
     if (drawLandmarkPath(ctx, keypoints, indices)) ctx.fill()
   }
 
-  if (feather > 0) {
-    const blurred = new OffscreenCanvas(width, height)
-    const bctx = blurred.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D
-    bctx.filter = `blur(${feather}px)`
-    bctx.drawImage(canvas, 0, 0)
-    const imgData = bctx.getImageData(0, 0, width, height)
-    const mask = new Float32Array(width * height)
-    for (let i = 0; i < mask.length; i++) mask[i] = imgData.data[i * 4] / 255
-    return mask
-  }
+  return readMask(feather > 0 ? blurCanvas(canvas, feather) : canvas)
+}
 
-  const imgData = ctx.getImageData(0, 0, width, height)
-  const mask = new Float32Array(width * height)
-  for (let i = 0; i < mask.length; i++) mask[i] = imgData.data[i * 4] / 255
+/** Coverage from 0 to 1. Read from alpha: see-through white still reports its colour as full white. */
+function readMask(canvas: OffscreenCanvas): Float32Array {
+  const { data } = canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height)
+  const mask = new Float32Array(canvas.width * canvas.height)
+  for (let i = 0; i < mask.length; i++) mask[i] = data[i * 4 + 3] / 255
   return mask
 }
 
@@ -79,7 +74,7 @@ function createSkinMask(
   const hardBoundary = ctx.getImageData(0, 0, width, height)
   const hardMask = new Uint8Array(width * height)
   for (let i = 0; i < hardMask.length; i++) {
-    hardMask[i] = hardBoundary.data[i * 4] > 128 ? 1 : 0
+    hardMask[i] = hardBoundary.data[i * 4 + 3] > 128 ? 1 : 0
   }
 
   ctx.globalCompositeOperation = 'destination-out'
@@ -95,17 +90,8 @@ function createSkinMask(
   ctx.globalCompositeOperation = 'source-over'
 
   const blurRadius = Math.max(6, Math.round(width * 0.015))
-  const feathered = new OffscreenCanvas(width, height)
-  const fctx = feathered.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D
-  fctx.filter = `blur(${blurRadius}px)`
-  fctx.drawImage(canvas, 0, 0)
-
-  const imgData = fctx.getImageData(0, 0, width, height)
-  const mask = new Float32Array(width * height)
-  for (let i = 0; i < mask.length; i++) {
-    const featheredVal = imgData.data[i * 4] / 255
-    mask[i] = hardMask[i] ? featheredVal : 0
-  }
+  const mask = readMask(blurCanvas(canvas, blurRadius))
+  for (let i = 0; i < mask.length; i++) if (!hardMask[i]) mask[i] = 0
   return mask
 }
 

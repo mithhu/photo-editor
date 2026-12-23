@@ -1,12 +1,14 @@
-let upscalerInstance: any = null
+import type Upscaler from 'upscaler'
+
+let upscalerInstance: InstanceType<typeof Upscaler> | null = null
 
 const MAX_INPUT_PIXELS: number = 1024 * 1024 // 1 megapixel max input → 2 megapixel output
 
-async function getUpscaler(onProgress?: (msg: string) => void): Promise<any> {
+async function getUpscaler(onProgress?: (msg: string) => void): Promise<InstanceType<typeof Upscaler>> {
   if (upscalerInstance) return upscalerInstance
   onProgress?.('Loading upscale model...')
-  const { default: Upscaler } = await import('upscaler')
-  upscalerInstance = new Upscaler()
+  const { default: UpscalerClass } = await import('upscaler')
+  upscalerInstance = new UpscalerClass()
   await upscalerInstance.warmup([{ patchSize: 64, padding: 4 }])
   return upscalerInstance
 }

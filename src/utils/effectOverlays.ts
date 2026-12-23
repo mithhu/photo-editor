@@ -85,26 +85,6 @@ function drawHeartPath(
   ctx.closePath()
 }
 
-function drawStarPath(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  outerR: number,
-  points: number,
-): void {
-  const innerR = outerR * 0.4
-  ctx.beginPath()
-  for (let i = 0; i < points * 2; i++) {
-    const angle = (i * Math.PI) / points - Math.PI / 2
-    const r = i % 2 === 0 ? outerR : innerR
-    const x = cx + Math.cos(angle) * r
-    const y = cy + Math.sin(angle) * r
-    if (i === 0) ctx.moveTo(x, y)
-    else ctx.lineTo(x, y)
-  }
-  ctx.closePath()
-}
-
 function drawButterflyPath(
   ctx: CanvasRenderingContext2D,
   cx: number,

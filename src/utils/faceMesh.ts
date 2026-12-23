@@ -9,8 +9,11 @@
 import type { DetectedFace } from '../types'
 
 interface FaceDetector {
-  estimateFaces(input: HTMLCanvasElement | HTMLImageElement): Promise<DetectedFace[]>
+  estimateFaces(input: HTMLCanvasElement | HTMLImageElement, config?: { staticImageMode: boolean }): Promise<DetectedFace[]>
 }
+
+/** Without this the model tracks faces like video and reuses the previous photo's position. */
+const STILL_PHOTO = { staticImageMode: true }
 
 let detector: FaceDetector | null = null
 let loadingPromise: Promise<FaceDetector | null> | null = null
@@ -48,7 +51,7 @@ export async function loadFaceMesh(): Promise<FaceDetector | null> {
         const warmup = document.createElement('canvas')
         warmup.width = 32
         warmup.height = 32
-        await detector.estimateFaces(warmup)
+        await detector.estimateFaces(warmup, STILL_PHOTO)
       } catch {
         // Warm-up failure is non-critical
       }
@@ -87,10 +90,10 @@ export async function detectFaceLandmarks(
       tempCanvas.height = input.height
       const tCtx = tempCanvas.getContext('2d')!
       tCtx.drawImage(input, 0, 0)
-      return await det.estimateFaces(tempCanvas)
+      return await det.estimateFaces(tempCanvas, STILL_PHOTO)
     }
 
-    return await det.estimateFaces(input as HTMLCanvasElement | HTMLImageElement)
+    return await det.estimateFaces(input as HTMLCanvasElement | HTMLImageElement, STILL_PHOTO)
   } catch (err) {
     console.warn('[FaceMesh] Detection failed:', (err as Error).message)
     return []

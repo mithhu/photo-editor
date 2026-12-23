@@ -328,7 +328,7 @@ function drawWrinkleLines(
     const pts = eyeRegion.map(i => keypoints[i]).filter(Boolean)
     if (pts.length < 6) continue
 
-    let bottomPts = pts.slice(0, Math.ceil(pts.length / 2))
+    const bottomPts = pts.slice(0, Math.ceil(pts.length / 2))
     bottomPts.sort((a, b) => a.x - b.x)
 
     // Offset slightly below
@@ -395,7 +395,7 @@ function applyHairGrey(
   keypoints: FaceKeypoint[],
   strength: number
 ): void {
-  const { data, width, height } = imageData
+  const { data, width } = imageData
 
   // Build a mask for the hair region above the forehead
   const topIndices = [10, 338, 297, 332, 284]

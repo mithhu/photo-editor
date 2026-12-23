@@ -3,6 +3,7 @@
  * Takes a foreground image (with transparent background from bg removal)
  * and composites it onto various background types.
  */
+import { blurCanvas } from './blur'
 
 export type BgType = 'solid' | 'gradient' | 'blur' | 'scene'
 
@@ -153,10 +154,10 @@ export function replaceBackgroundBlur(
       out.height = height
       const ctx = out.getContext('2d')!
 
-      ctx.filter = `blur(${blurAmount}px)`
       ctx.drawImage(img, 0, 0, width, height)
-      ctx.filter = 'none'
-
+      const blurred = blurCanvas(out, blurAmount)
+      ctx.clearRect(0, 0, width, height)
+      ctx.drawImage(blurred, 0, 0)
       ctx.drawImage(fgCanvas, 0, 0)
       resolve(out.toDataURL('image/png'))
     }

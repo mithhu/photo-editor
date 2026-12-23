@@ -1,6 +1,7 @@
 import type { EditState } from './types'
 
 export const INITIAL_EDIT_STATE: EditState = {
+  retouch: [],
   brightness: 1,
   contrast: 1,
   saturation: 1,
@@ -29,6 +30,7 @@ export const INITIAL_EDIT_STATE: EditState = {
   brushStrokes: [],
   drawingMode: null,
   selectionMask: null,
+  selectionSize: null,
   wandTolerance: 32,
   healSource: null,
   brushColor: '#ffffff',

@@ -1,12 +1,18 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useCallback } from 'react'
+import type { RenderResult } from '../render/renderImage'
 import {
+  canvasToBlob,
   copyImageToClipboard,
+  describeCopyError,
+  describeShareError,
   shareNative,
   supportsNativeShare,
   openTwitterShare,
   openFacebookShare,
   openWhatsAppShare,
 } from '../utils/shareUtils'
+import { useDialogKeys } from '../utils/useDialogKeys'
+import { usePrepared } from '../utils/usePrepared'
 
 function TwitterIcon(): React.JSX.Element {
   return (
@@ -68,54 +74,56 @@ function CheckIcon(): React.JSX.Element {
 }
 
 interface ShareModalProps {
-  canvasRef: React.RefObject<HTMLCanvasElement | null>
+  renderFull: () => Promise<RenderResult>
   onClose: () => void
   onBeforeAfter?: () => void
 }
 
-export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProps) {
+export function ShareModal({ renderFull, onClose, onBeforeAfter }: ShareModalProps) {
   const [copied, setCopied] = useState<boolean>(false)
   const [instaCopied, setInstaCopied] = useState<boolean>(false)
   const [twitterCopied, setTwitterCopied] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const hasNativeShare = supportsNativeShare()
+  const prepareImage = useCallback(async (): Promise<Blob> => canvasToBlob((await renderFull()).canvas), [renderFull])
+  const { value: image, error: prepareError, retry } = usePrepared(prepareImage)
+  const preparing = !image && !prepareError
 
-  const handleClose = useCallback((e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose()
-  }, [onClose])
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleClose)
-    return () => window.removeEventListener('keydown', handleClose)
-  }, [handleClose])
+  useDialogKeys(onClose)
 
   const handleCopy = async (): Promise<void> => {
+    if (!image) return
     try {
       setError(null)
-      await copyImageToClipboard(canvasRef.current!)
+      await copyImageToClipboard(image)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setError('Could not copy image')
+    } catch (e: unknown) {
+      setError(describeCopyError(e))
     }
   }
 
   const handleNativeShare = async (): Promise<void> => {
+    if (!image) return
     try {
       setError(null)
-      await shareNative(canvasRef.current!)
+      await shareNative(image)
       onClose()
     } catch (e: unknown) {
-      if (e instanceof DOMException && e.name !== 'AbortError') setError('Sharing failed')
+      setError(describeShareError(e))
     }
   }
 
   const handleTwitter = async (): Promise<void> => {
+    if (!image) return
     try {
-      await copyImageToClipboard(canvasRef.current!)
+      setError(null)
+      await copyImageToClipboard(image)
       setTwitterCopied(true)
       setTimeout(() => setTwitterCopied(false), 5000)
-    } catch { /* best effort */ }
+    } catch (e: unknown) {
+      setError(describeCopyError(e))
+    }
     openTwitterShare()
   }
 
@@ -124,9 +132,9 @@ export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProp
   }
 
   const handleWhatsApp = async (): Promise<void> => {
-    if (hasNativeShare) {
+    if (hasNativeShare && image) {
       try {
-        await shareNative(canvasRef.current!)
+        await shareNative(image)
         onClose()
         return
       } catch { /* fall through to URL */ }
@@ -135,17 +143,18 @@ export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProp
   }
 
   const handleInstagram = async (): Promise<void> => {
+    if (!image) return
     try {
       setError(null)
-      await copyImageToClipboard(canvasRef.current!)
+      await copyImageToClipboard(image)
       setInstaCopied(true)
       setTimeout(() => setInstaCopied(false), 4000)
-    } catch {
-      setError('Could not copy image')
+    } catch (e: unknown) {
+      setError(describeCopyError(e))
     }
   }
 
-  const btnClass = 'flex items-center gap-3 w-full px-4 py-3 rounded-lg transition-colors text-left'
+  const btnClass = 'flex items-center gap-3 w-full px-4 py-3 rounded-lg transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed'
 
   return (
     <div
@@ -162,6 +171,19 @@ export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProp
             &times;
           </button>
         </div>
+
+        {preparing && (
+          <div role="status" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-400 text-sm">
+            Preparing your photo…
+          </div>
+        )}
+
+        {prepareError && (
+          <div role="alert" className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+            {prepareError}
+            <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
+          </div>
+        )}
 
         {error && (
           <div className="mx-5 mb-2 px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
@@ -191,13 +213,13 @@ export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProp
 
         <div className="px-3 pb-3 flex flex-col gap-1">
           {hasNativeShare && (
-            <button onClick={handleNativeShare} className={`${btnClass} bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400`}>
+            <button onClick={handleNativeShare} disabled={!image} className={`${btnClass} bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-400`}>
               <ShareIcon />
               <span className="font-medium">Share...</span>
             </button>
           )}
 
-          <button onClick={handleCopy} className={`${btnClass} ${copied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
+          <button onClick={handleCopy} disabled={!image} className={`${btnClass} ${copied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
             {copied ? <CheckIcon /> : <ClipboardIcon />}
             <span>{copied ? 'Copied!' : 'Copy to Clipboard'}</span>
           </button>
@@ -206,7 +228,7 @@ export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProp
         <div className="mx-5 border-t border-zinc-700/60" />
 
         <div className="px-3 py-3 flex flex-col gap-1">
-          <button onClick={handleTwitter} className={`${btnClass} ${twitterCopied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
+          <button onClick={handleTwitter} disabled={!image} className={`${btnClass} ${twitterCopied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
             <TwitterIcon />
             <div className="flex flex-col">
               <span>{twitterCopied ? 'Image copied! Paste in tweet with Cmd+V' : 'Twitter / X'}</span>
@@ -219,12 +241,12 @@ export function ShareModal({ canvasRef, onClose, onBeforeAfter }: ShareModalProp
             <span>Facebook</span>
           </button>
 
-          <button onClick={handleWhatsApp} className={`${btnClass} bg-zinc-800 hover:bg-zinc-700 text-zinc-200`}>
+          <button onClick={handleWhatsApp} disabled={hasNativeShare && preparing} className={`${btnClass} bg-zinc-800 hover:bg-zinc-700 text-zinc-200`}>
             <WhatsAppIcon />
             <span>WhatsApp</span>
           </button>
 
-          <button onClick={handleInstagram} className={`${btnClass} ${instaCopied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
+          <button onClick={handleInstagram} disabled={!image} className={`${btnClass} ${instaCopied ? 'bg-green-500/10 text-green-400' : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'}`}>
             <InstagramIcon />
             <div className="flex flex-col">
               <span>{instaCopied ? 'Image copied! Open Instagram to paste' : 'Instagram'}</span>

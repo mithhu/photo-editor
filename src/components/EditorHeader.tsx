@@ -1,4 +1,7 @@
-import { useState, useCallback, useEffect, useRef, type RefObject } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
+import type { RenderResult } from '../render/renderImage'
+import { canvasToBlob, supportsNativeShare } from '../utils/shareUtils'
+import { waitForPaint } from '../utils/usePrepared'
 
 interface EditorHeaderProps {
   onUndo: () => void
@@ -14,7 +17,7 @@ interface EditorHeaderProps {
   onBatch?: () => void
   onResetAll?: () => void
   onOpenShortcuts?: () => void
-  canvasRef?: RefObject<HTMLCanvasElement | null>
+  renderFull: () => Promise<RenderResult>
 }
 
 function KeyboardIcon(): React.JSX.Element {
@@ -36,7 +39,7 @@ function ShareIcon(): React.JSX.Element {
   )
 }
 
-export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, onToggleCompare, onAutoEnhance, onNewImage, onDownload, onShare, onBatch, onResetAll, onOpenShortcuts, canvasRef }: EditorHeaderProps): React.JSX.Element {
+export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, onToggleCompare, onAutoEnhance, onNewImage, onDownload, onShare, onBatch, onResetAll, onOpenShortcuts, renderFull }: EditorHeaderProps): React.JSX.Element {
   const [showMenu, setShowMenu] = useState<boolean>(false)
   const [sharing, setSharing] = useState<boolean>(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -53,30 +56,26 @@ export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, on
   }, [showMenu, closeMenu])
 
   const handleNativeShare = useCallback(async (): Promise<void> => {
-    const canvas = canvasRef?.current
-    if (!canvas) { onShare?.(); return }
-
-    if (!navigator.share || !navigator.canShare) {
+    if (!supportsNativeShare()) {
       onShare?.()
       return
     }
 
     setSharing(true)
     try {
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-      if (!blob) { onShare?.(); return }
-      const file = new File([blob], 'photosai-edit.png', { type: 'image/png' })
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: 'PhotosAI Edit' })
-      } else {
-        onShare?.()
-      }
+      await waitForPaint()
+      const { canvas } = await renderFull()
+      const file = new File([await canvasToBlob(canvas)], 'photosai-edit.png', { type: 'image/png' })
+      await navigator.share({ files: [file], title: 'PhotosAI Edit' })
     } catch (err: unknown) {
-      if (err instanceof Error && err.name !== 'AbortError') onShare?.()
+      // A slow render can outlast the click's permission to share (NotAllowedError).
+      // The share dialog prepares the photo first, so a new click there works. It
+      // also explains any rendering problem and offers a retry.
+      if (!(err instanceof Error && err.name === 'AbortError')) onShare?.()
     } finally {
       setSharing(false)
     }
-  }, [canvasRef, onShare])
+  }, [renderFull, onShare])
 
   return (
     <header className="relative z-50 flex items-center justify-between px-3 py-1.5 lg:px-5 lg:py-2 border-b border-zinc-800/50 bg-zinc-950/80 backdrop-blur-md">

@@ -1,6 +1,7 @@
 /**
  * Combined beauty pipeline: single face detection, then beauty + reshape + makeup.
- * Processes on an HTMLCanvasElement at capped resolution (not DPR-scaled).
+ * Processes at a capped resolution and returns only the pixels that changed, to
+ * be drawn over the full-size photo.
  * Caches face detection results so slider tweaks skip the expensive TF.js inference.
  */
 
@@ -9,6 +10,8 @@ import { detectFaceLandmarks } from './faceMesh'
 import { applyBeautyToImageData } from './beautyFilters'
 import { applyReshapeToImageData } from './faceReshape'
 import { applyMakeupToCanvas } from './virtualMakeup'
+import { writeChangeMask } from '../render/changeMask'
+import { sourceSize, type PhotoSource } from '../render/retouch'
 
 export function hasActiveBeauty(beauty: BeautySettings | null | undefined): boolean {
   return !!(beauty && (beauty.smooth > 0 || beauty.blemish > 0 || beauty.evenness > 0 || beauty.brightenEyes > 0 || beauty.teethWhiten > 0))
@@ -30,28 +33,52 @@ export function hasActiveAge(age: AgeTransformSettings | null | undefined): bool
   return !!(age && age.offset !== 0 && age.intensity > 0)
 }
 
-let runId: number = 0
+const MAX_DIM = 1024
+/** Enough for the open photo plus the one a batch is working on */
+const MAX_CACHED_PHOTOS = 3
 
-let _cachedFaces: DetectedFace[] | null = null
-let _cachedImageSrc: string | null = null
-let _cachedProcW: number = 0
-let _cachedProcH: number = 0
+const faceCache = new Map<string, DetectedFace[]>()
 
 interface PipelineResult {
+  /** Transparent wherever the effects changed nothing */
   canvas: HTMLCanvasElement
-  id: number
   width: number
   height: number
 }
 
+function drawReduced(source: PhotoSource, maxDim: number): HTMLCanvasElement {
+  const { w, h } = sourceSize(source)
+  const scale = Math.min(1, maxDim / Math.max(w, h))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(w * scale))
+  canvas.height = Math.max(1, Math.round(h * scale))
+  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(source, 0, 0, canvas.width, canvas.height)
+  return canvas
+}
+
+/** Landmarks in `canvas` pixels. Retouched versions of one photo share a cacheKey. */
+async function getFaces(canvas: HTMLCanvasElement, cacheKey: string): Promise<DetectedFace[]> {
+  const key = `${canvas.width}x${canvas.height}:${cacheKey}`
+  const cached = faceCache.get(key)
+  if (cached) return cached
+  const faces = await detectFaceLandmarks(canvas)
+  if (faces.length > 0) {
+    faceCache.set(key, faces)
+    if (faceCache.size > MAX_CACHED_PHOTOS) faceCache.delete(faceCache.keys().next().value!)
+  }
+  return faces
+}
+
 export async function runBeautyPipeline(
-  imageElement: HTMLImageElement,
+  source: PhotoSource,
+  /** Identifies the photo; retouched versions of one photo share detected faces */
+  cacheKey: string,
   beautySettings: BeautySettings,
   reshapeSettings: ReshapeSettings,
   makeupSettings: MakeupSettings,
   emotionSettings?: EmotionSettings | null,
   ageSettings?: AgeTransformSettings | null,
-  maxDim = 1024
+  maxDim = MAX_DIM
 ): Promise<PipelineResult | null> {
   const doBeauty = hasActiveBeauty(beautySettings)
   const doReshape = hasActiveReshape(reshapeSettings)
@@ -61,43 +88,20 @@ export async function runBeautyPipeline(
 
   if (!doBeauty && !doReshape && !doMakeup && !doEmotion && !doAge) return null
 
-  const id = ++runId
-  const width = imageElement.naturalWidth
-  const height = imageElement.naturalHeight
-
+  const { w: width, h: height } = sourceSize(source)
   if (width === 0 || height === 0) return null
 
-  const MAX_DIM = maxDim
-  const scale = Math.min(1, MAX_DIM / Math.max(width, height))
-  const procW = Math.round(width * scale)
-  const procH = Math.round(height * scale)
-
-  const workCanvas = document.createElement('canvas')
-  workCanvas.width = procW
-  workCanvas.height = procH
+  const workCanvas = drawReduced(source, maxDim)
+  const { width: procW, height: procH } = workCanvas
   const ctx = workCanvas.getContext('2d', { willReadFrequently: true })!
-  ctx.drawImage(imageElement, 0, 0, procW, procH)
 
-  const imgSrc = imageElement.src
-  let faces: DetectedFace[]
-  if (_cachedFaces && _cachedImageSrc === imgSrc && _cachedProcW === procW && _cachedProcH === procH) {
-    faces = _cachedFaces
-  } else {
-    faces = await detectFaceLandmarks(workCanvas)
-    if (faces?.length) {
-      _cachedFaces = faces
-      _cachedImageSrc = imgSrc
-      _cachedProcW = procW
-      _cachedProcH = procH
-    }
-  }
-
-  if (!faces?.length) {
+  const faces = await getFaces(workCanvas, cacheKey)
+  if (!faces.length) {
     console.warn('[Beauty] No faces detected')
     return null
   }
 
-  if (id !== runId) return null
+  const before = ctx.getImageData(0, 0, procW, procH)
 
   for (const face of faces) {
     const kp = face.keypoints
@@ -137,27 +141,18 @@ export async function runBeautyPipeline(
     }
   }
 
-  if (id !== runId) return null
+  const after = ctx.getImageData(0, 0, procW, procH)
+  writeChangeMask(before.data, after.data, procW, procH)
+  ctx.putImageData(after, 0, 0)
 
-  return { canvas: workCanvas, id, width: procW, height: procH }
-}
-
-export function cancelBeautyPipeline(): void {
-  runId++
+  return { canvas: workCanvas, width: procW, height: procH }
 }
 
 export function invalidateFaceCache(): void {
-  _cachedFaces = null
-  _cachedImageSrc = null
+  faceCache.clear()
 }
 
-export function getCachedFaceKeypoints(): FaceKeypoint[] | null {
-  if (_cachedFaces && _cachedFaces.length > 0) {
-    return _cachedFaces[0].keypoints
-  }
-  return null
-}
-
+/** Landmarks of the first face, in photo pixels */
 export async function detectAndCacheKeypoints(
   imageElement: HTMLImageElement
 ): Promise<FaceKeypoint[] | null> {
@@ -165,38 +160,12 @@ export async function detectAndCacheKeypoints(
   const h = imageElement.naturalHeight
   if (!w || !h) return null
 
-  const MAX_DIM = 1024
-  const scale = Math.min(1, MAX_DIM / Math.max(w, h))
-  const procW = Math.round(w * scale)
-  const procH = Math.round(h * scale)
-
-  if (_cachedFaces && _cachedImageSrc === imageElement.src && _cachedProcW === procW && _cachedProcH === procH) {
-    const kps = _cachedFaces[0]?.keypoints
-    if (!kps) return null
-    return kps.map((kp) => ({
-      ...kp,
-      x: (kp.x / procW) * w,
-      y: (kp.y / procH) * h,
-    }))
-  }
-
-  const canvas = document.createElement('canvas')
-  canvas.width = procW
-  canvas.height = procH
-  const ctx = canvas.getContext('2d')!
-  ctx.drawImage(imageElement, 0, 0, procW, procH)
-
-  const faces = await detectFaceLandmarks(canvas)
-  if (faces?.length) {
-    _cachedFaces = faces
-    _cachedImageSrc = imageElement.src
-    _cachedProcW = procW
-    _cachedProcH = procH
-    return faces[0].keypoints.map((kp) => ({
-      ...kp,
-      x: (kp.x / procW) * w,
-      y: (kp.y / procH) * h,
-    }))
-  }
-  return null
+  const canvas = drawReduced(imageElement, MAX_DIM)
+  const faces = await getFaces(canvas, imageElement.src)
+  if (!faces.length) return null
+  return faces[0].keypoints.map((kp) => ({
+    ...kp,
+    x: (kp.x / canvas.width) * w,
+    y: (kp.y / canvas.height) * h,
+  }))
 }

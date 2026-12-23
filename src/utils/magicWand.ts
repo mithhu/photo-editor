@@ -9,7 +9,7 @@ export function magicWandSelect(
   seedY: number,
   tolerance: number = 32,
   contiguous: boolean = true
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const { width, height, data } = imageData
   const mask = new Uint8Array(width * height)
   const sx: number = Math.round(seedX)
@@ -60,7 +60,7 @@ export function magicWandSelect(
 /**
  * Feather a selection mask using a simple box blur.
  */
-export function featherMask(mask: Uint8Array, width: number, height: number, radius: number = 2): Uint8Array {
+export function featherMask(mask: Uint8Array<ArrayBuffer>, width: number, height: number, radius: number = 2): Uint8Array<ArrayBuffer> {
   if (radius <= 0) return mask
   const out = new Uint8Array(width * height)
   const r: number = Math.ceil(radius)

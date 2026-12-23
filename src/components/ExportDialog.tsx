@@ -1,4 +1,12 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
+import type { OutputSize, Size } from '../render/layout'
+import { getRenderLimits } from '../render/limits'
+import type { RenderResult } from '../render/renderImage'
+import { computeExportPlacement, type FitMode } from '../utils/exportGeometry'
+import { encodeExport, type ExportSettings } from '../utils/exportImage'
+import { downloadBlob } from '../utils/shareUtils'
+import { useDialogKeys } from '../utils/useDialogKeys'
+import { usePrepared } from '../utils/usePrepared'
 
 interface ExportPreset {
   id: string
@@ -31,7 +39,13 @@ const FORMATS: FormatOption[] = [
   { id: 'webp', label: 'WEBP', mimeType: 'image/webp', ext: 'webp', hasQuality: true },
 ]
 
+const FIT_OPTIONS: { id: FitMode; label: string }[] = [
+  { id: 'fill', label: 'Fill (crop edges)' },
+  { id: 'fit', label: 'Fit (add borders)' },
+]
+
 const DEFAULT_QUALITY = 92
+const ESTIMATE_DELAY_MS = 300
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -39,172 +53,134 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function computeSize(canvas: HTMLCanvasElement | null, fmt: FormatOption | undefined, quality: number): number | null {
-  if (!canvas || !fmt) return null
-  try {
-    const dataUrl = fmt.hasQuality
-      ? canvas.toDataURL(fmt.mimeType, quality / 100)
-      : canvas.toDataURL(fmt.mimeType)
-    const base64Length = dataUrl.length - dataUrl.indexOf(',') - 1
-    return Math.round((base64Length * 3) / 4)
-  } catch {
-    return null
-  }
+function formatDimensions({ w, h }: Size): string {
+  return `${w} × ${h}`
+}
+
+/** A finished file, or why it could not be made, for one set of choices */
+interface EncodedExport {
+  settings: ExportSettings
+  blob: Blob | null
+  error: string | null
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error && err.name === 'Error' ? err.message : 'The file could not be created. Try a smaller size.'
 }
 
 interface ExportDialogProps {
-  canvasRef: React.RefObject<HTMLCanvasElement | null>
+  renderFull: () => Promise<RenderResult>
+  getOutputSize: () => OutputSize | null
   onClose: () => void
 }
 
-export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
+export function ExportDialog({ renderFull, getOutputSize, onClose }: ExportDialogProps) {
+  // Edits cannot change while the dialog is open, so one render serves every choice.
+  const { value: rendered, error: renderError, retry } = usePrepared(renderFull)
+  const [expectedSize] = useState<OutputSize | null>(getOutputSize)
+  const [limits] = useState(getRenderLimits)
   const [format, setFormat] = useState<string>('png')
   const [quality, setQuality] = useState<number>(DEFAULT_QUALITY)
-  const [estimatedSize, setEstimatedSize] = useState<number | null>(null)
+  const [encoded, setEncoded] = useState<EncodedExport | null>(null)
+  const [saving, setSaving] = useState<boolean>(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [selectedPreset, setSelectedPreset] = useState<string | null>('original')
   const [resize, setResize] = useState<boolean>(false)
-  const [resizeW, setResizeW] = useState<number>(0)
-  const [resizeH, setResizeH] = useState<number>(0)
+  const [customSize, setCustomSize] = useState<Size | null>(null)
+  const [fitMode, setFitMode] = useState<FitMode>('fill')
   const [lockRatio, setLockRatio] = useState<boolean>(true)
   const [showSharePrompt, setShowSharePrompt] = useState<boolean>(false)
   const [watermark, setWatermark] = useState<boolean>(true)
   const [watermarkText, setWatermarkText] = useState<string>('photosai.vercel.app')
   const [watermarkPosition, setWatermarkPosition] = useState<string>('bottom-right')
   const [watermarkOpacity, setWatermarkOpacity] = useState<number>(0.25)
-  const aspectRatioRef = useRef<number>(1)
-  const initRef = useRef<boolean>(false)
 
-  const currentFormat = FORMATS.find((f) => f.id === format)
+  const currentFormat = FORMATS.find((f) => f.id === format) ?? FORMATS[0]
+  const { mimeType, ext, hasQuality } = currentFormat
 
-  const handleEscape = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    },
-    [onClose],
-  )
+  const photoW = rendered?.canvas.width ?? expectedSize?.width ?? 0
+  const photoH = rendered?.canvas.height ?? expectedSize?.height ?? 0
+  const photoSize: Size = { w: photoW, h: photoH }
+  const limited = rendered?.limited ?? expectedSize?.limited ?? false
+  const exportW = resize && customSize ? customSize.w : photoW
+  const exportH = resize && customSize ? customSize.h : photoH
+  const exportSize: Size = { w: exportW, h: exportH }
+  const hasSize = photoW > 0 && photoH > 0
+  const placement = hasSize ? computeExportPlacement(photoSize, exportSize, fitMode) : null
+  const tooLarge = Math.max(exportW, exportH) > limits.maxDimension || exportW * exportH > limits.maxPixels
 
+  const settings = useMemo<ExportSettings>(() => ({
+    size: { w: exportW, h: exportH },
+    fitMode,
+    mimeType,
+    quality: hasQuality ? quality / 100 : undefined,
+    watermark: watermark ? { text: watermarkText, position: watermarkPosition, opacity: watermarkOpacity } : null,
+  }), [exportW, exportH, fitMode, mimeType, hasQuality, quality, watermark, watermarkText, watermarkPosition, watermarkOpacity])
+  const currentFile = encoded?.settings === settings ? encoded : null
+  const canDownload = !!rendered && !tooLarge && !saving
+
+  useDialogKeys(onClose)
+
+  // Encoding the real file is the only honest size estimate, and Download can then reuse it.
   useEffect(() => {
-    window.addEventListener('keydown', handleEscape)
-    return () => window.removeEventListener('keydown', handleEscape)
-  }, [handleEscape])
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const fmt = FORMATS.find((f) => f.id === 'png')
-    setEstimatedSize(computeSize(canvas, fmt, DEFAULT_QUALITY))
-    if (!initRef.current) {
-      initRef.current = true
-      setResizeW(canvas.width)
-      setResizeH(canvas.height)
+    if (!rendered || tooLarge) return
+    let current = true
+    const timer = setTimeout(() => {
+      encodeExport(rendered.canvas, settings)
+        .then((blob) => { if (current) setEncoded({ settings, blob, error: null }) })
+        .catch((err: unknown) => { if (current) setEncoded({ settings, blob: null, error: errorMessage(err) }) })
+    }, ESTIMATE_DELAY_MS)
+    return () => {
+      current = false
+      clearTimeout(timer)
     }
-    aspectRatioRef.current = canvas.width / canvas.height
-  }, [canvasRef])
-
-  const handleFormatChange = (id: string): void => {
-    setFormat(id)
-    const fmt = FORMATS.find((f) => f.id === id)
-    setEstimatedSize(computeSize(canvasRef.current, fmt, quality))
-  }
-
-  const handleQualityChange = (val: number): void => {
-    setQuality(val)
-    setEstimatedSize(computeSize(canvasRef.current, currentFormat, val))
-  }
+  }, [rendered, settings, tooLarge])
 
   const handlePresetSelect = (preset: ExportPreset): void => {
     setSelectedPreset(preset.id)
-    if (preset.id === 'original') {
+    if (preset.w === null || preset.h === null) {
       setResize(false)
+      setCustomSize(null)
     } else {
       setResize(true)
-      setResizeW(preset.w!)
-      setResizeH(preset.h!)
+      setCustomSize({ w: preset.w, h: preset.h })
       setLockRatio(false)
     }
   }
 
-  const handleWidthChange = (w: number): void => {
-    const clamped = Math.max(1, Math.round(w))
-    setResizeW(clamped)
-    setSelectedPreset(null)
-    if (lockRatio) setResizeH(Math.max(1, Math.round(clamped / aspectRatioRef.current)))
-  }
-
-  const handleHeightChange = (h: number): void => {
-    const clamped = Math.max(1, Math.round(h))
-    setResizeH(clamped)
-    setSelectedPreset(null)
-    if (lockRatio) setResizeW(Math.max(1, Math.round(clamped * aspectRatioRef.current)))
-  }
-
-  const getExportCanvas = (): HTMLCanvasElement | null => {
-    const source = canvasRef.current
-    if (!source) return null
-    if (!resize) return source
-    const tmp = document.createElement('canvas')
-    tmp.width = resizeW
-    tmp.height = resizeH
-    const ctx = tmp.getContext('2d')!
-    ctx.drawImage(source, 0, 0, resizeW, resizeH)
-    return tmp
-  }
-
-  const applyWatermark = (sourceCanvas: HTMLCanvasElement): HTMLCanvasElement => {
-    if (!watermark || !watermarkText) return sourceCanvas
-    const tempCanvas = document.createElement('canvas')
-    tempCanvas.width = sourceCanvas.width
-    tempCanvas.height = sourceCanvas.height
-    const tempCtx = tempCanvas.getContext('2d')!
-    tempCtx.drawImage(sourceCanvas, 0, 0)
-
-    const fontSize = Math.max(14, tempCanvas.width * 0.03)
-    tempCtx.font = `${fontSize}px sans-serif`
-    tempCtx.fillStyle = `rgba(255,255,255,${watermarkOpacity})`
-    tempCtx.textBaseline = 'bottom'
-
-    const padding = fontSize
-    let x: number, y: number
-    if (watermarkPosition === 'bottom-right') {
-      tempCtx.textAlign = 'right'
-      x = tempCanvas.width - padding
-      y = tempCanvas.height - padding
-    } else if (watermarkPosition === 'bottom-left') {
-      tempCtx.textAlign = 'left'
-      x = padding
-      y = tempCanvas.height - padding
-    } else {
-      tempCtx.textAlign = 'center'
-      tempCtx.textBaseline = 'middle'
-      x = tempCanvas.width / 2
-      y = tempCanvas.height / 2
+  const handleResizeToggle = (checked: boolean): void => {
+    setResize(checked)
+    if (!checked) {
+      setSelectedPreset('original')
+      setCustomSize(null)
     }
-    tempCtx.fillText(watermarkText, x, y)
-
-    return tempCanvas
   }
 
-  const handleDownload = (): void => {
-    if (!canvasRef?.current || !currentFormat) return
-    let exportCanvas = getExportCanvas()
-    if (!exportCanvas) return
-    exportCanvas = applyWatermark(exportCanvas)
-    const { mimeType, ext } = currentFormat
-    const qualityArg = currentFormat.hasQuality ? quality / 100 : undefined
-    exportCanvas.toBlob(
-      (blob) => {
-        if (!blob) return
-        const url = URL.createObjectURL(blob)
-        const link = document.createElement('a')
-        link.download = `photosai-${Date.now()}.${ext}`
-        link.href = url
-        link.click()
-        setTimeout(() => URL.revokeObjectURL(url), 60_000)
-        setShowSharePrompt(true)
-      },
-      mimeType,
-      qualityArg,
-    )
+  const handleWidthChange = (value: number): void => {
+    const w = Math.max(1, Math.round(value))
+    setSelectedPreset(null)
+    setCustomSize({ w, h: lockRatio ? Math.max(1, Math.round((w * photoH) / photoW)) : exportH })
+  }
+
+  const handleHeightChange = (value: number): void => {
+    const h = Math.max(1, Math.round(value))
+    setSelectedPreset(null)
+    setCustomSize({ w: lockRatio ? Math.max(1, Math.round((h * photoW) / photoH)) : exportW, h })
+  }
+
+  const handleDownload = async (): Promise<void> => {
+    if (!rendered || !canDownload) return
+    setSaving(true)
+    setSaveError(null)
+    try {
+      const blob = currentFile?.blob ?? await encodeExport(rendered.canvas, settings)
+      downloadBlob(blob, `photosai-${Date.now()}.${ext}`)
+      setShowSharePrompt(true)
+    } catch (err: unknown) {
+      setSaveError(errorMessage(err))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const suggestedCaption = 'Edited with PhotosAI - free AI photo editor'
@@ -223,7 +199,7 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
       }}
     >
       <div
-        className="bg-zinc-900 border border-zinc-700 rounded-2xl w-full max-w-sm shadow-2xl"
+        className="bg-zinc-900 border border-zinc-700 rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto shadow-2xl"
         onClick={(e: React.MouseEvent<HTMLDivElement>) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
@@ -262,7 +238,7 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
               {FORMATS.map((f) => (
                 <button
                   key={f.id}
-                  onClick={() => handleFormatChange(f.id)}
+                  onClick={() => { setFormat(f.id); setSaveError(null) }}
                   className={`flex-1 py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
                     format === f.id
                       ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
@@ -280,11 +256,8 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
               <input
                 type="checkbox"
                 checked={resize}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-                  const checked = e.target.checked
-                  setResize(checked)
-                  if (!checked) setSelectedPreset('original')
-                }}
+                disabled={!hasSize}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleResizeToggle(e.target.checked)}
                 className="accent-indigo-500 w-4 h-4 rounded"
               />
               <span className="text-sm text-zinc-300">Resize</span>
@@ -296,7 +269,7 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
                   <input
                     type="number"
                     min={1}
-                    value={resizeW}
+                    value={exportW}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleWidthChange(Number(e.target.value))}
                     className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
                   />
@@ -315,10 +288,31 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
                   <input
                     type="number"
                     min={1}
-                    value={resizeH}
+                    value={exportH}
                     onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleHeightChange(Number(e.target.value))}
                     className="w-full bg-zinc-800 border border-zinc-700 px-2 py-1.5 rounded-lg text-sm text-zinc-200 tabular-nums"
                   />
+                </div>
+              </div>
+            )}
+            {resize && placement && !placement.sameShape && (
+              <div className="mt-3">
+                <span className="text-xs text-zinc-500 block mb-2">This size has a different shape from your photo</span>
+                <div className="flex gap-1.5">
+                  {FIT_OPTIONS.map((option) => (
+                    <button
+                      key={option.id}
+                      onClick={() => setFitMode(option.id)}
+                      aria-pressed={fitMode === option.id}
+                      className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
+                        fitMode === option.id
+                          ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/50'
+                          : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-300 border border-zinc-700'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
@@ -389,7 +383,7 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
             )}
           </div>
 
-          {currentFormat?.hasQuality && (
+          {hasQuality && (
             <div>
               <div className="flex justify-between text-sm mb-1">
                 <span className="text-zinc-400">Quality</span>
@@ -400,15 +394,49 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
                 min={1}
                 max={100}
                 value={quality}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => handleQualityChange(Number(e.target.value))}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuality(Number(e.target.value))}
                 className="w-full h-2 bg-zinc-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
               />
             </div>
           )}
 
-          {estimatedSize !== null && (
-            <div className="text-sm text-zinc-400">
-              Estimated size: <span className="text-zinc-200 font-medium">{formatFileSize(estimatedSize)}</span>
+          <div className="text-sm text-zinc-400 space-y-1">
+            {hasSize && (
+              <div>
+                Dimensions: <span className="text-zinc-200 font-medium tabular-nums">{formatDimensions(exportSize)} px</span>
+              </div>
+            )}
+            {rendered && !tooLarge && (
+              <div>
+                Estimated size:{' '}
+                <span className="text-zinc-200 font-medium">
+                  {currentFile?.blob ? formatFileSize(currentFile.blob.size) : currentFile ? 'unavailable' : 'calculating…'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {limited && hasSize && (
+            <p className="text-xs text-amber-400">
+              This device can't handle your photo at full size, so the largest it can export is {formatDimensions(photoSize)} px.
+            </p>
+          )}
+          {tooLarge ? (
+            <p role="alert" className="text-xs text-red-400">
+              That size is too large for this device. Choose a smaller width or height.
+            </p>
+          ) : placement?.enlarged && (
+            <p className="text-xs text-amber-400">
+              This is larger than your photo ({formatDimensions(photoSize)} px), so it will be enlarged and may look soft.
+            </p>
+          )}
+          {(saveError || currentFile?.error) && (
+            <p role="alert" className="text-xs text-red-400">{saveError || currentFile?.error}</p>
+          )}
+          {renderError && (
+            <div role="alert" className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
+              {renderError}
+              <button onClick={retry} className="ml-2 underline hover:text-red-300">Try again</button>
             </div>
           )}
 
@@ -442,9 +470,10 @@ export function ExportDialog({ canvasRef, onClose }: ExportDialogProps) {
             <div className="flex gap-2 pt-2">
               <button
                 onClick={handleDownload}
-                className="flex-1 py-2.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-zinc-900 font-medium transition-colors"
+                disabled={!canDownload}
+                className="flex-1 py-2.5 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-zinc-900 font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Download
+                {saving ? 'Saving…' : rendered || renderError ? 'Download' : 'Preparing photo…'}
               </button>
               <button
                 onClick={onClose}
