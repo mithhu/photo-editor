@@ -8,7 +8,7 @@ import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
 import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, runBeautyPipeline } from '../utils/beautyPipeline'
-import { computeLayout, cropToScreen, frameInSource, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
+import { computeLayout, cropToScreen, enlargementToFit, frameInSource, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
 import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
@@ -57,6 +57,8 @@ interface EditorCanvasProps {
 interface InlineTextEditorProps {
   textOverlays: TextOverlay[] | undefined
   editingTextId: string | null
+  /** How much larger than its layout size the photo is shown */
+  enlarged: number
   onSave: (value: string) => void
   onCancel: () => void
 }
@@ -117,10 +119,10 @@ const WAND_SIZE = 2048
 /** A stroke this young when a second finger lands was the start of a pinch */
 const ACCIDENTAL_STROKE_MS = 400
 
-function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: InlineTextEditorProps) {
+function InlineTextEditor({ textOverlays, editingTextId, enlarged, onSave, onCancel }: InlineTextEditorProps) {
   const t = textOverlays?.find((o) => String(o.id) === editingTextId)
   if (!t) return null
-  const fontSize = t.fontSize ?? 32
+  const fontSize = (t.fontSize ?? 32) * enlarged
   return (
     <div
       className="absolute z-30"
@@ -188,7 +190,6 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   if (!differsOnlyInView(drawnEditsRef.current, latestEdits)) drawnEditsRef.current = latestEdits
   const editState = drawnEditsRef.current
   const { zoom, panX, panY } = latestEdits
-  const sharpness = usePreviewSharpness(zoom, redrawRef)
 
   useEffect(() => {
     const el = containerRef.current
@@ -215,6 +216,11 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
   const cropping = mode === 'crop' && cropRatio !== 'original'
   const drawingMode = mode === 'crop' ? null : mode
   const [imageDims, setImageDims] = useState<{ w: number; h: number } | null>(null)
+  const enlarged = useMemo(() => {
+    if (!imageDims || !containerSize) return 1
+    return enlargementToFit(computeLayout(imageDims, cropping ? withoutCrop(editState) : editState, containerSize), containerSize)
+  }, [imageDims, containerSize, cropping, editState])
+  const sharpness = usePreviewSharpness(zoom * enlarged, redrawRef)
 
   const cropMatrix = useMemo(() => cropToScreen(editState), [editState])
   const cropOverlayRegion = useMemo(() => {
@@ -260,7 +266,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     return { x: s.x / g.source.w, y: s.y / g.source.h }
   }, [])
 
-  const removal = useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, historyIndex, onApplyChange })
+  const removal = useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, enlarged, historyIndex, onApplyChange })
   const { drawPainted, removeSelection } = removal
 
   const drawCanvas = useCallback(() => {
@@ -341,8 +347,9 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     // The Resize tool only changes the proportions here; exports use the exact size.
     const resized = !cropping && resize && resize.width > 0 && resize.height > 0
     const fit = resized ? Math.min(layout.width / resize.width, layout.height / resize.height) : 1
-    canvas.style.width = `${resized ? resize.width * fit : layout.width}px`
-    canvas.style.height = `${resized ? resize.height * fit : layout.height}px`
+    canvas.style.width = `${(resized ? resize.width * fit : layout.width) * enlarged}px`
+    canvas.style.height = `${(resized ? resize.height * fit : layout.height) * enlarged}px`
+    canvas.dataset.enlarged = String(enlarged)
 
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(base, 0, 0)
@@ -405,7 +412,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       ctx.restore()
     }
     sharpness.measure('overlays', overlaysStart, performance.now())
-  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, faceKeypoints, canvasRef, toSource, drawPainted, sharpness])
+  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, enlarged, faceKeypoints, canvasRef, toSource, drawPainted, sharpness])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
 
@@ -883,6 +890,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
           <InlineTextEditor
             textOverlays={textOverlays}
             editingTextId={editingTextId}
+            enlarged={enlarged}
             onSave={(val: string) => {
               onApplyChange?.((s) => ({
                 ...s,

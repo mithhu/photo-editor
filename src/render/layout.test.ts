@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  computeLayout, computeOutputSize, cropToScreen, frameInSource, invert, mapBox, multiply, sourceToLayout, transformPoint,
+  computeLayout, computeOutputSize, cropToScreen, enlargementToFit, frameInSource, invert, mapBox, multiply, sourceToLayout, transformPoint,
   VIEWPORT_MARGIN, type GeometryEdits, type RenderLimits, type Size,
 } from './layout'
 
@@ -249,5 +249,19 @@ describe('filling the frame', () => {
     expect(computeLayout(PHOTO, edits({ perspective: { horizontal: 0, vertical: 0, rotation: 0, fill: true } }), VIEWPORT)).toEqual(plain)
     const old = computeLayout(PHOTO, edits({ perspective: { horizontal: 0, vertical: 0, rotation: 5 } }), VIEWPORT)
     expect(old.scale).toBeCloseTo(plain.scale * 0.88)
+  })
+})
+
+describe('enlargementToFit', () => {
+  const enlargement = (source: Size) => enlargementToFit(computeLayout(source, edits(), VIEWPORT), VIEWPORT)
+
+  it('fills the space with small photos, up to a limit', () => {
+    expect(enlargement({ w: 300, h: 200 })).toBeCloseTo(2)
+    expect(enlargement({ w: 20, h: 20 })).toBe(8)
+  })
+
+  it('leaves photos that fill the space alone', () => {
+    expect(enlargement(PHOTO)).toBe(1)
+    expect(enlargement({ w: 600, h: 400 })).toBeCloseTo(1)
   })
 })

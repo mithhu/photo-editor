@@ -3,6 +3,7 @@ import { useState, type RefObject } from 'react'
 import { newText } from '../data/newText'
 import { TEMPLATES, type BuiltInTemplate } from '../data/templates'
 import { layoutText } from '../render/textLayout'
+import { previewLayoutSize } from '../utils/previewPixels'
 import { keepReadable, placeText, type MeasureText } from '../utils/placeText'
 import { addTried, withoutTried } from '../state/triedText'
 import type { EditState, TextOverlay } from '../types'
@@ -34,7 +35,7 @@ function textMeasurer(): MeasureText {
 
 /** Average colour of the preview behind a text */
 function colourBehind(canvas: HTMLCanvasElement, text: TextOverlay, measure: MeasureText): [number, number, number] {
-  const photo = { w: canvas.offsetWidth, h: canvas.offsetHeight }
+  const photo = previewLayoutSize(canvas)
   const { width, height } = measure(text, photo)
   const perPixel = canvas.width / photo.w
   const spot = document.createElement('canvas')
@@ -161,11 +162,10 @@ export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePan
 
   const place = (texts: Partial<TextOverlay>[], existing: TextOverlay[], idPrefix: string): TextOverlay[] => {
     const added = texts.map((t, i) => newText(`${idPrefix}${Date.now() + i}`, t))
-    // On screen, one CSS pixel is one layout pixel
     const canvas = canvasRef.current
     if (!canvas) return added
     const measure = textMeasurer()
-    return placeText(added, existing, { w: canvas.offsetWidth, h: canvas.offsetHeight }, measure)
+    return placeText(added, existing, previewLayoutSize(canvas), measure)
       .map((t) => keepReadable(t, colourBehind(canvas, t, measure)))
   }
 

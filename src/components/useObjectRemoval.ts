@@ -15,6 +15,8 @@ interface ObjectRemovalOptions {
   redrawRef: React.RefObject<(() => void) | null>
   imageSrc: string
   editState: EditState
+  /** How much larger than its layout size the photo is shown */
+  enlarged: number
   historyIndex: number
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null
 }
@@ -37,7 +39,7 @@ function brushCursor(size: number): string {
 }
 
 /** The Remove tool: painting over something, the job that fills it, and its result. */
-export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, historyIndex, onApplyChange }: ObjectRemovalOptions) {
+export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, editState, enlarged, historyIndex, onApplyChange }: ObjectRemovalOptions) {
   const [job, setJob] = useState<RemovalProgress | null>(null)
   const paintingRef = useRef<boolean>(false)
   const paintedRef = useRef<Painted | null>(null)
@@ -138,7 +140,7 @@ export function useObjectRemoval({ imageRef, geometryRef, redrawRef, imageSrc, e
   const isPainting = useCallback((): boolean => paintingRef.current, [])
   const cancel = useCallback(() => stop(), [stop])
   const running = job?.status === 'running'
-  const cursor = running ? 'progress' : brushCursor(brushSize * zoom)
+  const cursor = running ? 'progress' : brushCursor(brushSize * zoom * enlarged)
 
   return useMemo(
     () => ({ job, cursor, begin, extend, finish, abandon, isPainting, cancel, dismiss: cancel, removeSelection, drawPainted }),

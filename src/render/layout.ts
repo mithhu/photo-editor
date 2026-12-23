@@ -122,6 +122,19 @@ export function computeLayout(source: Size, edits: GeometryEdits, viewport: Size
   return { crop, width: rotatedW * scale, height: rotatedH * scale, scale }
 }
 
+const MAX_ENLARGEMENT = 8
+
+/**
+ * How much larger to show a photo that is smaller than the space for it. Only for
+ * the screen: layout pixels, and with them text sizes and exports, stay as they are.
+ */
+export function enlargementToFit(layout: Layout, viewport: Size): number {
+  // Below this the photo was made smaller to fit, so it already fills the space
+  if (layout.scale < 0.88) return 1
+  const fit = Math.min((viewport.w - VIEWPORT_MARGIN) / layout.width, (viewport.h - VIEWPORT_MARGIN) / layout.height)
+  return Math.min(MAX_ENLARGEMENT, Math.max(1, fit))
+}
+
 /** Matrix taking source pixels to layout pixels. */
 export function sourceToLayout(layout: Layout, edits: GeometryEdits): Matrix {
   const { flipH, flipV } = edits
