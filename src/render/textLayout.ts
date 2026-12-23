@@ -1,4 +1,5 @@
 import type { TextOverlay } from '../types'
+import { fontStack } from './fonts'
 import type { Point } from './layout'
 
 const LINE_HEIGHT = 1.25
@@ -43,7 +44,7 @@ export function layoutText(ctx: CanvasRenderingContext2D, t: TextOverlay, photoW
   const weight = t.fontWeight === 'bold' ? 'bold' : 'normal'
   const style = t.fontStyle === 'italic' ? 'italic' : 'normal'
   const fontSize = t.fontSize ?? 32
-  ctx.font = `${style} ${weight} ${fontSize}px ${t.fontFamily || 'sans-serif'}`
+  ctx.font = `${style} ${weight} ${fontSize}px ${fontStack(t.fontFamily)}`
   const measure: Measure = (text) => ctx.measureText(text).width
   const lines = wrapText(t.text || 'Text', roomForText(t.rotation ?? 0, photoW, photoH), measure)
   const lineHeight = fontSize * LINE_HEIGHT

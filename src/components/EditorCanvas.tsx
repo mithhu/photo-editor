@@ -8,7 +8,7 @@ import { useThrottledDraw } from '../hooks/useThrottledDraw'
 import type { ApplyOptions } from '../hooks/useEditHistory'
 import { magicWandSelect, drawSelectionOverlay } from '../utils/magicWand'
 import { hasActiveBeauty, hasActiveReshape, hasActiveMakeup, hasActiveEmotion, hasActiveAge, runBeautyPipeline } from '../utils/beautyPipeline'
-import { computeLayout, cropToScreen, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
+import { computeLayout, cropToScreen, frameInSource, invert, mapBox, transformPoint, withoutCrop, type OutputSize, type Size } from '../render/layout'
 import { useFaceToolsRecovery } from '../hooks/useFaceTools'
 import type { FaceLayer } from '../render/faceLayer'
 import { BASE_EDIT_KEYS, computeGeometry, getOutputSize, makeStage, needsPixelWorker, renderBase, renderImage, runPixelWorker, type Geometry, type RenderResult } from '../render/renderImage'
@@ -17,6 +17,8 @@ import { touchedParts, type PhotoPatch } from '../render/touchedParts'
 import { useObjectRemoval } from './useObjectRemoval'
 import { RemovalStatus } from './RemovalStatus'
 import { drawOverlays, drawPostEffects, layoutSticker } from '../render/stages'
+import { announce } from '../utils/announce'
+import { fontStack } from '../render/fonts'
 import { isOnText, layoutText } from '../render/textLayout'
 import type {
   EditState,
@@ -131,7 +133,7 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
       <textarea
         autoFocus
         rows={(t.text || 'Text').split('\n').length}
-        title="Enter to finish, Shift+Enter for a new line"
+        title="Enter to finish, Shift+Enter for a new line. Empty it to delete the text."
         aria-label="Text on the photo"
         defaultValue={t.text || 'Text'}
         onFocus={(e: React.FocusEvent<HTMLTextAreaElement>) => { if (e.target.value === 'Text') e.target.select() }}
@@ -144,7 +146,7 @@ function InlineTextEditor({ textOverlays, editingTextId, onSave, onCancel }: Inl
         style={{
           color: t.color ?? '#ffffff',
           fontSize: `${Math.min(fontSize, 48)}px`,
-          fontFamily: t.fontFamily || 'sans-serif',
+          fontFamily: fontStack(t.fontFamily),
           fontWeight: t.fontWeight === 'bold' ? 'bold' : 'normal',
           fontStyle: t.fontStyle === 'italic' ? 'italic' : 'normal',
           minWidth: '80px',
@@ -219,6 +221,12 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
     if (!cropping || !imageDims || !containerSize) return null
     const { crop } = computeLayout(imageDims, editState, containerSize)
     return mapBox(cropMatrix, { x: crop.x / imageDims.w, y: crop.y / imageDims.h, w: crop.w / imageDims.w, h: crop.h / imageDims.h })
+  }, [cropping, imageDims, containerSize, editState, cropMatrix])
+
+  const keptArea = useMemo(() => {
+    const { perspective: p } = editState
+    if (!cropping || !imageDims || !containerSize || !p.fill || (!p.horizontal && !p.vertical && !p.rotation)) return null
+    return frameInSource(computeLayout(imageDims, editState, containerSize), editState, imageDims).map((corner) => transformPoint(cropMatrix, corner))
   }, [cropping, imageDims, containerSize, editState, cropMatrix])
 
   const handleCropChange = useCallback((region: { x: number; y: number; w: number; h: number }) => {
@@ -876,14 +884,13 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
             textOverlays={textOverlays}
             editingTextId={editingTextId}
             onSave={(val: string) => {
-              if (val && onApplyChange) {
-                onApplyChange((s) => ({
-                  ...s,
-                  textOverlays: (s.textOverlays || []).map((item) =>
-                    String(item.id) === editingTextId ? { ...item, text: val } : item
-                  ),
-                }))
-              }
+              onApplyChange?.((s) => ({
+                ...s,
+                textOverlays: val
+                  ? s.textOverlays.map((item) => (String(item.id) === editingTextId ? { ...item, text: val } : item))
+                  : s.textOverlays.filter((item) => String(item.id) !== editingTextId),
+              }))
+              if (!val) announce('Text deleted')
               setEditingTextId(null)
             }}
             onCancel={() => setEditingTextId(null)}
@@ -894,6 +901,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
           onCropChange={handleCropChange}
           isActive={cropping}
           cropRatio={cropRatio}
+          keptArea={keptArea}
         />
       </div>
       {cropping && (
