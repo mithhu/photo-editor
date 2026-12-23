@@ -14,8 +14,6 @@ interface Fixtures {
 /** Tests run without the AI models, so the face model can't load. The app carries on without it. */
 const MODEL_BLOCKED = /^\[FaceMesh\] Model failed to load/
 
-/** Known bug: zooming with the wheel can't stop the browser from scrolling or zooming too. Remove when fixed. */
-
 /** Browsers report a request we blocked as an error, naming the other site in the message or as its location */
 function isBlockedRequest(text: string, url: string): boolean {
   const names = [url, ...text.match(/https?:\/\/[^\s'")]+/g) ?? []].filter((name) => name.startsWith('http'))
