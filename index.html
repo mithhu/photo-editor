@@ -32,33 +32,5 @@
       <p style="padding: 2rem; text-align: center; color: #e4e4e7; font-family: sans-serif">PhotosAI edits photos inside your browser, so it needs JavaScript. Turn on JavaScript and reload this page.</p>
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          // The first install also fires controllerchange; only an update needs a reload.
-          let hadController = !!navigator.serviceWorker.controller
-          navigator.serviceWorker.register('/sw.js').then((reg) => {
-            if (!reg) return
-            reg.addEventListener('updatefound', () => {
-              const newWorker = reg.installing
-              if (!newWorker) return
-              newWorker.addEventListener('statechange', () => {
-                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                  window.dispatchEvent(new CustomEvent('sw-update-available', { detail: reg }))
-                }
-              })
-            })
-          })
-          let refreshing = false
-          navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (hadController && !refreshing) {
-              refreshing = true
-              window.location.reload()
-            }
-            hadController = true
-          })
-        })
-      }
-    </script>
   </body>
 </html>
