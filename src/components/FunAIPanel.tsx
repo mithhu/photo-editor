@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react'
+import { useState, useCallback } from 'react'
 import { FaceToolsNotice } from './FaceToolsNotice'
 import { Slider } from './Slider'
 import { tabListProps, tabProps } from '../utils/tabs'
@@ -111,7 +111,7 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
         )}
       </div>
 
-      <FaceToolsNotice />
+      <FaceToolsNotice noFace={faceKeypoints?.length === 0} />
 
       <div {...tabListProps('Fun AI tools')} className="flex gap-1 mb-4">
         {tabs.map(tab => (
@@ -180,16 +180,16 @@ export function FunAIPanel({ emotion, ageTransform, onUpdate, onSliderUpdate, pr
 
           <button
             onClick={handleCelebrityAnalyze}
-            disabled={celebrityLoading || !faceKeypoints}
+            disabled={celebrityLoading || !faceKeypoints?.length}
             className={`w-full py-2.5 rounded-lg text-sm font-medium transition-all ${
               celebrityLoading
                 ? 'bg-purple-600/50 text-purple-300 cursor-wait'
-                : !faceKeypoints
+                : !faceKeypoints?.length
                   ? 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
                   : 'bg-purple-600 hover:bg-purple-500 text-white'
             }`}
           >
-            {celebrityLoading ? 'Analyzing...' : !faceKeypoints ? 'Upload a face photo first' : 'Find My Celebrity Match'}
+            {celebrityLoading ? 'Analyzing...' : !faceKeypoints?.length ? 'Upload a face photo first' : 'Find My Celebrity Match'}
           </button>
 
           {celebrityResults && celebrityResults.length > 0 && (

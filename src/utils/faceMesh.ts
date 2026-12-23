@@ -121,19 +121,26 @@ function emptyPicture(): HTMLCanvasElement {
   return canvas
 }
 
+/** True after a photo with a face: the model expects the next one in the same place */
+let followsFace = false
+
 async function detect(input: HTMLCanvasElement): Promise<DetectedFace[]> {
   const mesh = await loadFaceMesh()
   let found: NormalizedLandmarkList[] = []
   try {
     // It follows faces like in a video, and would start from the last photo's
     // position. An empty picture makes it forget; reset() is several times slower.
-    mesh.onResults(() => undefined)
-    await mesh.send({ image: emptyPicture() })
+    if (followsFace) {
+      mesh.onResults(() => undefined)
+      await mesh.send({ image: emptyPicture() })
+    }
     mesh.onResults((results: Results) => { found = results.multiFaceLandmarks ?? [] })
     await mesh.send({ image: input })
+    followsFace = found.length > 0
   } catch (err) {
     // A crashed model stays broken, so start a new one next time.
     loading = null
+    followsFace = false
     setStatus('failed')
     mesh.close().catch(() => undefined)
     throw err

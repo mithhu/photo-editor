@@ -40,6 +40,7 @@ export function getFeaturePanelProps({
       faceReshape: editState.faceReshape,
       makeup: editState.makeup,
       beautyProcessing,
+      faceKeypoints,
       ...updates,
     },
     funAI: {

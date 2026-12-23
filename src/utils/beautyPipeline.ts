@@ -7,6 +7,7 @@
 
 import type { BeautySettings, ReshapeSettings, MakeupSettings, DetectedFace, EmotionSettings, AgeTransformSettings, FaceKeypoint } from '../types'
 import { detectFaceLandmarks } from './faceMesh'
+import { faceTiles, mergeFaces, type Tile } from './faceTiles'
 import { applyBeautyToImageData } from './beautyFilters'
 import { applyMakeupToCanvas } from './virtualMakeup'
 import { TUNED_SIZE, type EffectScale } from './effectScale'
@@ -36,8 +37,13 @@ export function hasActiveAge(age: AgeTransformSettings | null | undefined): bool
   return !!(age && age.offset !== 0 && age.intensity > 0)
 }
 
+/** Hair turns grey from +20 years on, and is kept out of the smoothing that makes a face younger */
+const needsHair = (age: AgeTransformSettings | null): boolean => !!age && (age.offset > 20 || age.offset < 0)
+
 /** Longest side of the area worked on for one face. Larger is slower but sharper. */
 const MAX_FACE_DIM = 1536
+/** Longest side at which parts of a photo are searched for small faces */
+const TILE_SIZE = 640
 /** Blush fades out well past the cheeks; in pixels of the reduced photo */
 const BLUSH_MARGIN = 30
 /** Enough for the open photo plus the one a batch is working on */
@@ -61,17 +67,29 @@ function createCanvas(width: number, height: number): HTMLCanvasElement {
 /** Pixels per photo pixel at the size used for detection, which effects are tuned for */
 const reducedScale = ({ w, h }: Size): number => Math.min(1, TUNED_SIZE / Math.max(w, h))
 
-async function findFaces(source: PhotoSource, size: Size): Promise<DetectedFace[]> {
-  const scale = reducedScale(size)
-  const canvas = createCanvas(size.w * scale, size.h * scale)
+async function findFacesIn(source: PhotoSource, part: Tile, maxSize: number): Promise<DetectedFace[]> {
+  const scale = Math.min(1, maxSize / Math.max(part.w, part.h))
+  const canvas = createCanvas(part.w * scale, part.h * scale)
   const ctx = canvas.getContext('2d')!
   // See-through areas would be black, which hides faces from the model.
   ctx.fillStyle = '#808080'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
+  ctx.drawImage(source, part.x, part.y, part.w, part.h, 0, 0, canvas.width, canvas.height)
   const faces = await detectFaceLandmarks(canvas)
-  return faces.map((face) => scaleFace(face, size.w / canvas.width, size.h / canvas.height))
+  return faces.map((face) => scaleFace(face, part.w / canvas.width, part.h / canvas.height, part.x, part.y))
+}
+
+async function findFaces(source: PhotoSource, size: Size): Promise<DetectedFace[]> {
+  const faces = await findFacesIn(source, { x: 0, y: 0, ...size }, TUNED_SIZE)
+  if (faces.length > 0) return faces
+  const found: { face: DetectedFace; tile: Tile }[] = []
+  for (const tile of faceTiles(size.w, size.h)) {
+    // The model runs on the page itself: let clicks and drawing through in between
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (const face of await findFacesIn(source, tile, TILE_SIZE)) found.push({ face, tile })
+  }
+  return mergeFaces(found)
 }
 
 function scaleFace(face: DetectedFace, x: number, y: number, dx = 0, dy = 0): DetectedFace {
@@ -120,7 +138,7 @@ async function retouchFace(photo: PhotoSource, size: Size, done: FaceLayer[], fa
   const reduced = reducedScale(size)
   const tuned = { photoWidth: Math.round(size.w * reduced), photoHeight: Math.round(size.h * reduced) }
   const margin = maskMargin({ ...tuned, unit: 1 }) + (effects.makeup ? BLUSH_MARGIN : 0)
-  const area = faceArea(ellipse, size, margin / reduced, effects.age !== null)
+  const area = faceArea(ellipse, size, margin / reduced, needsHair(effects.age))
   if (!area) return null
 
   const fit = Math.min(1, MAX_FACE_DIM / Math.max(area.w, area.h))

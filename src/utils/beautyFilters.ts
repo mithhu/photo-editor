@@ -13,6 +13,7 @@ import { blurCanvas, boxBlur } from './blur'
 import { tunedRadius, type EffectScale } from './effectScale'
 import type { FaceKeypoint, BeautySettings } from '../types'
 import { FACE_REGIONS } from './faceMesh'
+import { computeFaceEllipse } from './faceReshape'
 
 function clamp(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : Math.round(v)
@@ -60,7 +61,14 @@ function readMask(canvas: OffscreenCanvas): Float32Array {
   return mask
 }
 
-function createSkinMask(
+/** How much to smooth a pixel that differs this much from its surroundings: lashes, nostrils and hair are not skin texture */
+export function smoothingFor(difference: number): number {
+  const t = Math.min(1, Math.max(0, (Math.abs(difference) - 16) / 34))
+  return 1 - t * t * (3 - 2 * t)
+}
+
+/** The face without eyes, brows and lips, soft at the edges. 0 to 1. */
+export function createSkinMask(
   { width, height, data }: ImageData,
   keypoints: FaceKeypoint[],
   scale: EffectScale
@@ -90,10 +98,13 @@ function createSkinMask(
   }
   ctx.globalCompositeOperation = 'source-over'
 
-  const blurRadius = Math.max(6, Math.round(scale.photoWidth * 0.015)) * scale.unit
+  // On a small face, edges as soft as on a large one would cover the eyes and lips again
+  const faceWidth = (computeFaceEllipse(keypoints)?.rx ?? width) / scale.unit
+  const blurRadius = Math.max(1.5, Math.min(faceWidth * 0.06, Math.max(6, scale.photoWidth * 0.015))) * scale.unit
   const mask = readMask(blurCanvas(canvas, blurRadius))
   // Where a background was removed there is no skin, only black.
-  for (let i = 0; i < mask.length; i++) mask[i] *= hardMask[i] * (data[i * 4 + 3] / 255)
+  const features = createMultiRegionMask(keypoints, exclusions, width, height, scale.unit)
+  for (let i = 0; i < mask.length; i++) mask[i] *= hardMask[i] * (1 - features[i]) * (data[i * 4 + 3] / 255)
   return mask
 }
 
@@ -171,8 +182,9 @@ function skinAwareBlur(
         const avgR = sumR / sumW
         const avgG = sumG / sumW
         const avgB = sumB / sumW
-        const blend = skinMask[i] * intensity
         const pi = i * 4
+        const change = 0.299 * (avgR - data[pi]) + 0.587 * (avgG - data[pi + 1]) + 0.114 * (avgB - data[pi + 2])
+        const blend = skinMask[i] * intensity * smoothingFor(change)
         data[pi] = clamp(data[pi] * (1 - blend) + avgR * blend)
         data[pi + 1] = clamp(data[pi + 1] * (1 - blend) + avgG * blend)
         data[pi + 2] = clamp(data[pi + 2] * (1 - blend) + avgB * blend)

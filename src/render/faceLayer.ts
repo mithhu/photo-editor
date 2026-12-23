@@ -15,14 +15,15 @@ export interface FaceLayer {
 
 /** How far face effects reach from the middle of the face, in face radii */
 const REACH = 1.35
-/** Ageing also turns the hair above the forehead grey */
-const HAIR_REACH = 1.6
+/** Ageing also turns the hair grey, which is wider and much taller than the face */
+const HAIR_REACH = { side: 1.9, top: 2.15 }
 
 /** Part of the photo to work on for one face, in whole photo pixels. `margin` is in photo pixels too. */
 export function faceArea(face: FaceEllipse, photo: Size, margin: number, includeHair: boolean): Rect | null {
-  const x = Math.max(0, Math.floor(face.cx - face.rx * REACH - margin))
-  const y = Math.max(0, Math.floor(face.cy - face.ry * (includeHair ? HAIR_REACH : REACH) - margin))
-  const right = Math.min(photo.w, Math.ceil(face.cx + face.rx * REACH + margin))
+  const side = includeHair ? HAIR_REACH.side : REACH
+  const x = Math.max(0, Math.floor(face.cx - face.rx * side - margin))
+  const y = Math.max(0, Math.floor(face.cy - face.ry * (includeHair ? HAIR_REACH.top : REACH) - margin))
+  const right = Math.min(photo.w, Math.ceil(face.cx + face.rx * side + margin))
   const bottom = Math.min(photo.h, Math.ceil(face.cy + face.ry * REACH + margin))
   return right > x && bottom > y ? { x, y, w: right - x, h: bottom - y } : null
 }
