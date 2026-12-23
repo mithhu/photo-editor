@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  computeLayout, computeOutputSize, cropToScreen, invert, mapBox, multiply, sourceToLayout, transformPoint,
+  computeLayout, computeOutputSize, cropToScreen, frameInSource, invert, mapBox, multiply, sourceToLayout, transformPoint,
   VIEWPORT_MARGIN, type GeometryEdits, type RenderLimits, type Size,
 } from './layout'
 
@@ -206,5 +206,48 @@ describe('cropping a turned photo', () => {
         for (const key of ['x', 'y', 'w', 'h'] as const) expect(back[key]).toBeCloseTo(box[key])
       }
     }
+  })
+})
+
+describe('filling the frame', () => {
+  const tilts: [string, Partial<GeometryEdits>][] = [
+    ['a small tilt', { perspective: { horizontal: 0, vertical: 0, rotation: 5, fill: true } }],
+    ['a quarter turn', { perspective: { horizontal: 0, vertical: 0, rotation: 90, fill: true } }],
+    ['skew', { perspective: { horizontal: 20, vertical: -12, rotation: -7, fill: true } }],
+    ['a turned, flipped crop', {
+      rotation: 90, flipH: true, customCrop: { x: 0.2, y: 0.1, w: 0.4, h: 0.6 },
+      perspective: { horizontal: 0, vertical: 8, rotation: 30, fill: true },
+    }],
+  ]
+
+  it.each(tilts)('shows nothing outside the crop, and touches its edge, with %s', (_name, changes) => {
+    const e = edits(changes)
+    const layout = computeLayout(PHOTO, e, VIEWPORT)
+    const { crop } = layout
+    const over = frameInSource(layout, e, PHOTO).map((p) => Math.max(
+      Math.abs(p.x * PHOTO.w - crop.x - crop.w / 2) / (crop.w / 2),
+      Math.abs(p.y * PHOTO.h - crop.y - crop.h / 2) / (crop.h / 2),
+    ))
+    expect(Math.max(...over)).toBeCloseTo(1, 6)
+  })
+
+  it.each(tilts)('keeps the shape of the frame with %s', (_name, changes) => {
+    const filled = computeLayout(PHOTO, edits(changes), VIEWPORT)
+    const open = computeLayout(PHOTO, edits({ ...changes, perspective: { ...changes.perspective!, fill: false } }), VIEWPORT)
+    expect(filled.width / filled.height).toBeCloseTo(open.width / open.height)
+  })
+
+  it('exports the same part of the photo from every screen size', () => {
+    const e = edits(tilts[0][1])
+    const size = (viewport: Size) => computeOutputSize(computeLayout(PHOTO, e, viewport), null, BIG_LIMITS)
+    expect(size(VIEWPORT)).toMatchObject({ width: size({ w: 300, h: 900 }).width, height: size({ w: 300, h: 900 }).height })
+    expect(size(VIEWPORT).width).toBeLessThan(3000)
+  })
+
+  it('changes nothing without a tilt, or in projects saved before it existed', () => {
+    const plain = computeLayout(PHOTO, edits(), VIEWPORT)
+    expect(computeLayout(PHOTO, edits({ perspective: { horizontal: 0, vertical: 0, rotation: 0, fill: true } }), VIEWPORT)).toEqual(plain)
+    const old = computeLayout(PHOTO, edits({ perspective: { horizontal: 0, vertical: 0, rotation: 5 } }), VIEWPORT)
+    expect(old.scale).toBeCloseTo(plain.scale * 0.88)
   })
 })

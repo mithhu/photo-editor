@@ -57,9 +57,11 @@ interface CropOverlayProps {
   onCropChange: (region: CropRegion) => void
   isActive: boolean
   cropRatio: string
+  /** Corners of what is kept, when straightening trims the frame */
+  keptArea?: { x: number; y: number }[] | null
 }
 
-export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: CropOverlayProps) {
+export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio, keptArea }: CropOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragState | null>(null)
   const [isDragging, setIsDragging] = useState<boolean>(false)
@@ -163,6 +165,12 @@ export function CropOverlay({ cropRegion, onCropChange, isActive, cropRatio }: C
           <div className="absolute top-2/3 left-0 right-0 h-px bg-white/20" />
         </div>
       </div>
+
+      {keptArea && (
+        <svg role="img" aria-label="Dashed line: what is kept after straightening" className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1 1" preserveAspectRatio="none">
+          <polygon points={keptArea.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke="white" strokeWidth={1.5} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+        </svg>
+      )}
 
       {HANDLES.map(({ id, row, col, cursor }) => {
         const hx = x + w * col

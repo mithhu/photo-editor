@@ -26,7 +26,7 @@ export const INITIAL_EDIT_STATE: EditState = {
   shapeOverlays: [],
   layerVisibility: {},
   customCrop: null,
-  perspective: { horizontal: 0, vertical: 0, rotation: 0 },
+  perspective: { horizontal: 0, vertical: 0, rotation: 0, fill: true },
   brushStrokes: [],
   drawingMode: null,
   selectionMask: null,

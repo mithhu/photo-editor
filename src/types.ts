@@ -83,6 +83,8 @@ export interface Perspective {
   horizontal: number
   vertical: number
   rotation: number
+  /** Zoom in so that no empty corners show. Missing in projects saved before it existed, which must keep their look. */
+  fill?: boolean
 }
 
 export interface BeautySettings {
