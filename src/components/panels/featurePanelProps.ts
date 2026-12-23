@@ -66,7 +66,7 @@ export function getFeaturePanelProps({
       onUpdate: (changes: Partial<EditState>) =>
         changes.dateStamp?.text !== editState.dateStamp.text ? applyNestedSliderChange(changes) : applyChange(changes),
     },
-    templates: { editState: stateWithoutMask, applyChange },
+    templates: { editState: stateWithoutMask, applyChange, canvasRef },
     channelMixer: { editState: stateWithoutMask, applyChange: applyNestedSliderChange },
     gradientMap: { editState: stateWithoutMask, applyChange: applyNestedSliderChange },
     curves: {

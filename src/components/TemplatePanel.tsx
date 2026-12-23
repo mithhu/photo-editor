@@ -1,16 +1,12 @@
 import { tabListProps, tabProps } from '../utils/tabs'
-import { useState } from 'react'
-import type { EditState } from '../types'
+import { useState, type RefObject } from 'react'
+import { newText } from '../data/newText'
+import { TEMPLATES, type BuiltInTemplate } from '../data/templates'
+import { layoutText } from '../render/textLayout'
+import { keepReadable, placeText, type MeasureText } from '../utils/placeText'
+import type { EditState, TextOverlay } from '../types'
 import { TEXT_TEMPLATES, TEXT_TEMPLATE_CATEGORIES } from '../data/textTemplates'
 import type { TextTemplate } from '../data/textTemplates'
-
-interface BuiltInTemplate {
-  id: string
-  name: string
-  category: string
-  preview: string
-  apply: (applyChange: (updater: ((prev: EditState) => EditState) | Partial<EditState>) => void) => void
-}
 
 interface CustomTemplate {
   id: string
@@ -20,261 +16,46 @@ interface CustomTemplate {
   createdAt: number
 }
 
-const TEMPLATES: BuiltInTemplate[] = [
-  {
-    id: 'ig-story-clean',
-    name: 'Clean Story',
-    category: 'story',
-    preview: '📱',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        textOverlays: [
-          {
-            id: String(Date.now()),
-            text: 'YOUR TITLE',
-            x: 0.5,
-            y: 0.15,
-            fontSize: 48,
-            color: '#ffffff',
-            fontFamily: 'sans-serif',
-            fontWeight: 'bold',
-            fontStyle: 'normal',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-          {
-            id: String(Date.now() + 1),
-            text: 'Subtitle text here',
-            x: 0.5,
-            y: 0.85,
-            fontSize: 24,
-            color: '#ffffff',
-            fontFamily: 'sans-serif',
-            fontWeight: 'normal',
-            fontStyle: 'normal',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-        ],
-        vignette: 0.3,
-      }))
-    },
-  },
-  {
-    id: 'ig-story-bold',
-    name: 'Bold Story',
-    category: 'story',
-    preview: '🔥',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        textOverlays: [
-          {
-            id: String(Date.now()),
-            text: 'BIG TITLE',
-            x: 0.5,
-            y: 0.5,
-            fontSize: 72,
-            color: '#ff6b35',
-            fontFamily: 'Impact',
-            fontWeight: 'bold',
-            fontStyle: 'normal',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-        ],
-        contrast: 1.2,
-        saturation: 1.15,
-        vignette: 0.4,
-      }))
-    },
-  },
-  {
-    id: 'ig-post-minimal',
-    name: 'Minimal Post',
-    category: 'post',
-    preview: '✨',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        textOverlays: [
-          {
-            id: String(Date.now()),
-            text: 'Caption here',
-            x: 0.5,
-            y: 0.92,
-            fontSize: 20,
-            color: '#ffffff',
-            fontFamily: 'serif',
-            fontWeight: 'normal',
-            fontStyle: 'italic',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-        ],
-        brightness: 0.95,
-        contrast: 1.1,
-      }))
-    },
-  },
-  {
-    id: 'ig-post-vintage',
-    name: 'Vintage Post',
-    category: 'post',
-    preview: '📷',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        preset: 'vintage',
-        textOverlays: [
-          {
-            id: String(Date.now()),
-            text: '— YOUR TEXT —',
-            x: 0.5,
-            y: 0.1,
-            fontSize: 28,
-            color: '#f5e6d3',
-            fontFamily: 'serif',
-            fontWeight: 'normal',
-            fontStyle: 'normal',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-        ],
-        vignette: 0.5,
-      }))
-    },
-  },
-  {
-    id: 'fb-cover-gradient',
-    name: 'FB Cover',
-    category: 'social',
-    preview: '🌅',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        textOverlays: [
-          {
-            id: String(Date.now()),
-            text: 'YOUR NAME',
-            x: 0.5,
-            y: 0.45,
-            fontSize: 56,
-            color: '#ffffff',
-            fontFamily: 'sans-serif',
-            fontWeight: 'bold',
-            fontStyle: 'normal',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-          {
-            id: String(Date.now() + 1),
-            text: 'tagline goes here',
-            x: 0.5,
-            y: 0.6,
-            fontSize: 22,
-            color: '#e0e0e0',
-            fontFamily: 'sans-serif',
-            fontWeight: 'normal',
-            fontStyle: 'italic',
-            textShadow: true,
-            opacity: 1,
-            rotation: 0,
-          },
-        ],
-        vignette: 0.3,
-        brightness: 0.9,
-      }))
-    },
-  },
-  {
-    id: 'yt-thumb',
-    name: 'YT Thumbnail',
-    category: 'social',
-    preview: '▶️',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        textOverlays: [
-          {
-            id: String(Date.now()),
-            text: 'CLICK BAIT!',
-            x: 0.5,
-            y: 0.5,
-            fontSize: 64,
-            color: '#ffff00',
-            fontFamily: 'Impact',
-            fontWeight: 'bold',
-            fontStyle: 'normal',
-            textShadow: true,
-            opacity: 1,
-            rotation: -5,
-          },
-        ],
-        saturation: 1.3,
-        contrast: 1.25,
-      }))
-    },
-  },
-  {
-    id: 'cinematic',
-    name: 'Cinematic',
-    category: 'style',
-    preview: '🎬',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        preset: 'cinematic',
-        vignette: 0.5,
-        contrast: 1.15,
-        brightness: 0.9,
-        splitTone: {
-          highlightHue: 0.1,
-          highlightSat: 0.3,
-          shadowHue: 0.6,
-          shadowSat: 0.4,
-          balance: 0,
-        },
-      }))
-    },
-  },
-  {
-    id: 'moody',
-    name: 'Moody',
-    category: 'style',
-    preview: '🌙',
-    apply: (applyChange) => {
-      applyChange((s) => ({
-        ...s,
-        brightness: 0.85,
-        contrast: 1.2,
-        saturation: 0.8,
-        vignette: 0.6,
-        colorGrade: {
-          shadows: { r: 0, g: 0, b: 0.3 },
-          midtones: { r: 0, g: 0, b: 0 },
-          highlights: { r: 0.2, g: 0.1, b: 0 },
-        },
-      }))
-    },
-  },
-]
-
 const CUSTOM_TEMPLATES_KEY = 'photosai-custom-templates'
+
+/** Marks text a built-in template added, so the next one can replace it while it still says the same */
+const TEMPLATE_TEXT = 'template-'
+const TEMPLATE_WORDS: ReadonlySet<string | undefined> = new Set(TEMPLATES.flatMap((t) => t.texts.map((o) => o.text)))
+const isUntouched = (t: TextOverlay): boolean => String(t.id).startsWith(TEMPLATE_TEXT) && TEMPLATE_WORDS.has(t.text)
+
+function textMeasurer(): MeasureText {
+  const ctx = document.createElement('canvas').getContext('2d')!
+  return (text, photo) => {
+    const { width, height, lines } = layoutText(ctx, text, photo.w, photo.h)
+    return { width, height, lines: lines.length }
+  }
+}
+
+/** Average colour of the preview behind a text */
+function colourBehind(canvas: HTMLCanvasElement, text: TextOverlay, measure: MeasureText): [number, number, number] {
+  const photo = { w: canvas.offsetWidth, h: canvas.offsetHeight }
+  const { width, height } = measure(text, photo)
+  const perPixel = canvas.width / photo.w
+  const spot = document.createElement('canvas')
+  spot.width = 16
+  spot.height = 4
+  const ctx = spot.getContext('2d', { willReadFrequently: true })!
+  ctx.imageSmoothingQuality = 'high'
+  const x = Math.max(0, text.x * photo.w - width / 2), y = Math.max(0, text.y * photo.h - height / 2)
+  ctx.drawImage(canvas, x * perPixel, y * perPixel, Math.min(width, photo.w - x) * perPixel, Math.min(height, photo.h - y) * perPixel, 0, 0, 16, 4)
+  const { data } = ctx.getImageData(0, 0, 16, 4)
+  const sum: [number, number, number] = [0, 0, 0]
+  for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += data[i + c] / (16 * 4)
+  return sum
+}
 
 interface TemplatePanelProps {
   applyChange: (updater: ((prev: EditState) => EditState) | Partial<EditState>) => void
   editState: EditState | undefined
+  canvasRef: RefObject<HTMLCanvasElement | null>
 }
 
-export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
+export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePanelProps) {
   const [activeCategory, setActiveCategory] = useState<string>('all')
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null)
   const [textTemplateCategory, setTextTemplateCategory] = useState<string>('all')
@@ -362,35 +143,45 @@ export function TemplatePanel({ applyChange, editState }: TemplatePanelProps) {
 
   const applyCustomTemplate = (template: CustomTemplate): void => {
     setSelectedTemplateId(template.id)
-    applyChange((s) => ({ ...s, ...template.state }))
+    const { textOverlays: texts = [], shapeOverlays: shapes = [], ...edits } = template.state
+    applyChange((s) => {
+      // Applying a template twice must not double what it added
+      const keptTexts = (s.textOverlays || []).filter((mine) => !texts.some((t) => t.id === mine.id && t.text === mine.text))
+      const keptShapes = (s.shapeOverlays || []).filter((mine) => !shapes.some((t) => t.id === mine.id))
+      const taken = new Set(keptTexts.map((t) => t.id))
+      return {
+        ...s,
+        ...edits,
+        textOverlays: [...keptTexts, ...texts.map((t) => (taken.has(t.id) ? { ...t, id: `${t.id}-${Date.now()}` } : t))],
+        shapeOverlays: [...keptShapes, ...shapes],
+      }
+    })
+  }
+
+  const place = (texts: Partial<TextOverlay>[], existing: TextOverlay[], idPrefix: string): TextOverlay[] => {
+    const added = texts.map((t, i) => newText(`${idPrefix}${Date.now() + i}`, t))
+    // On screen, one CSS pixel is one layout pixel
+    const canvas = canvasRef.current
+    if (!canvas) return added
+    const measure = textMeasurer()
+    return placeText(added, existing, { w: canvas.offsetWidth, h: canvas.offsetHeight }, measure)
+      .map((t) => keepReadable(t, colourBehind(canvas, t, measure)))
   }
 
   const handleApplyTemplate = (template: BuiltInTemplate): void => {
     setSelectedTemplateId(template.id)
-    template.apply(applyChange)
+    applyChange((s) => {
+      const kept = template.texts.length > 0 ? (s.textOverlays || []).filter((t) => !isUntouched(t)) : s.textOverlays || []
+      return { ...s, ...template.edits, textOverlays: [...kept, ...place(template.texts, kept, TEMPLATE_TEXT)] }
+    })
   }
 
   const handleTextTemplate = (template: TextTemplate): void => {
     setAppliedTextTemplateId(template.id)
-    const newOverlays = template.overlays.map((o, i) => ({
-      id: String(Date.now() + i),
-      text: 'Your text here',
-      x: 0.5,
-      y: 0.5,
-      fontSize: 32,
-      color: '#ffffff',
-      fontFamily: 'sans-serif',
-      fontWeight: 'normal',
-      fontStyle: 'normal',
-      textShadow: true,
-      opacity: 1,
-      rotation: 0,
-      ...o,
-    }))
-    applyChange((s) => ({
-      ...s,
-      textOverlays: [...(s.textOverlays || []), ...newOverlays],
-    }))
+    applyChange((s) => {
+      const existing = s.textOverlays || []
+      return { ...s, textOverlays: [...existing, ...place(template.overlays, existing, '')] }
+    })
   }
 
   const filteredTextTemplates =
