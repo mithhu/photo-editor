@@ -17,16 +17,18 @@ A photo editor that runs in your browser. Built with React 19, TypeScript and Vi
 - **AI tools** — background removal and replacement, smart crop, portrait crop, style transfer, 2x upscale; plus noise reduction and a photo score
 - **Collage and batch** — combine photos in 7 layouts, or apply one edit to many photos
 - **Save and share** — undo/redo, autosave in the browser, before/after view, PNG/JPEG/WebP export at the photo's own resolution, size presets, watermark, share sheet
-- **Installable** — works as a PWA on phones and desktops
+- **Installable and offline** — works as a PWA on phones and desktops. After one visit it opens, edits and exports without a connection; each AI tool needs one the first time
 
 Uploads are limited to 20 MB and 8192 px per side.
 
 ## Privacy
 
-Your photos are edited in the browser and are not uploaded. The app does use the network for:
+Your photos are edited in the browser and are not uploaded. Unfinished work is saved on your device: up to five projects, until you choose New or Discard. All code comes from the site itself. The app does use the network for:
 
-- **AI models**, downloaded when a tool first needs them. Face detection starts loading when you open a photo.
+- **AI models**, which are data files downloaded when a tool first needs them. These come from other sites, which see your IP address but not your photo: `staticimgly.com` (background removal), `reiinakano.github.io` (style transfer), `storage.googleapis.com` (Smart Crop) and `cdn.jsdelivr.net` or `unpkg.com` (upscaling). The face model comes from the site itself and starts loading when you open a photo.
 - **Anonymous usage and speed statistics**, sent to Vercel Analytics and Speed Insights.
+
+A Content-Security-Policy (in `vercel.json`) makes the browser block code from, and connections to, any other site.
 
 If you use Share, the photo goes to the app you pick.
 

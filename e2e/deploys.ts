@@ -18,6 +18,7 @@ export class Host {
   private version = 1
   private port = 0
   private names: string[] = []
+  private headers: Record<string, string> = {}
 
   /** Added to the hash in every file name, as if all of them had changed */
   private get suffix(): string {
@@ -32,6 +33,8 @@ export class Host {
 
   async start(): Promise<string> {
     this.names = (await readdir(path.join(DIST, 'assets'))).map((file) => file.replace(/(\.min)?\.\w+$/, ''))
+    const { headers } = JSON.parse(await readFile('vercel.json', 'utf8')) as { headers: { headers: { key: string; value: string }[] }[] }
+    this.headers = Object.fromEntries(headers.flatMap((rule) => rule.headers.map(({ key, value }) => [key, value])))
     this.server = createServer((request, response) => {
       const url = decodeURIComponent((request.url ?? '/').split('?')[0])
       const wanted = url === '/' ? '/index.html' : url
@@ -40,7 +43,7 @@ export class Host {
       readFile(path.join(DIST, file)).then((body) => {
         if (isGone) throw new Error('This file belongs to an earlier version')
         const extension = path.extname(file)
-        response.writeHead(200, { 'Content-Type': TYPES[extension] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' })
+        response.writeHead(200, { ...this.headers, 'Content-Type': TYPES[extension] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' })
         response.end(/html|js$|css/.test(extension) ? this.renamed(body.toString()) : body)
       }).catch(() => {
         response.writeHead(404)

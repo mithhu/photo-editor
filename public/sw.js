@@ -55,7 +55,8 @@ async function cleanUp() {
   const inUse = held.map(({ name }) => name).filter((name) => name.startsWith('photosai-version:'))
     .map((name) => name.slice('photosai-version:'.length))
   for (const name of await caches.keys()) {
-    if (name === APP_CACHE || !(name.startsWith(CACHE_PREFIX) || OLD_CACHE.test(name))) continue
+    if (OLD_CACHE.test(name)) await caches.delete(name)
+    if (name === APP_CACHE || !name.startsWith(CACHE_PREFIX)) continue
     const cache = await caches.open(name)
     const used = await Promise.all(inUse.map((script) => cache.match(script, { ignoreVary: true })))
     if (!used.some(Boolean)) await caches.delete(name)

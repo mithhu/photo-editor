@@ -40,7 +40,7 @@ export function SavedProjects({ projects: [newest, ...others], onRestore, onDisc
             {others.map((project) => (
               <li key={project.id} className="flex items-center gap-3">
                 <Thumbnail src={project.thumbnail} className="w-9 h-9 shrink-0" />
-                <span className="flex-1 min-w-0 truncate text-xs text-zinc-300">{time(project)}</span>
+                <span className="flex-1 min-w-0 text-xs text-zinc-300">{time(project)}</span>
                 <button onClick={() => onRestore(project.id)} aria-label={`Restore the project from ${time(project)}`} className="px-3 py-2 text-xs text-indigo-400 hover:text-indigo-300">Restore</button>
                 <button onClick={() => onDiscard(project.id)} aria-label={`Discard the project from ${time(project)}`} className="px-3 py-2 text-xs text-zinc-400 hover:text-zinc-200">Discard</button>
               </li>
