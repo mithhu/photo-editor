@@ -9,6 +9,7 @@ import { boxBlur } from '../utils/blur'
 import { applyLightLeak } from '../utils/lightLeaks'
 import { drawEffectOverlay, type EffectOverlayType } from '../utils/effectOverlays'
 import { computeStickerPosition } from '../utils/faceStickerPlacement'
+import { keepHue } from './keepHue'
 import { layoutText } from './textLayout'
 import { transformPoint, type Layout, type Matrix, type Size } from './layout'
 
@@ -206,34 +207,15 @@ function applyColorSplash(ctx: CanvasRenderingContext2D, colorSplash: EditState[
   if (colorSplash?.enabled) {
     const imgData = ctx.getImageData(0, 0, pw, ph)
     const d = imgData.data
-    const targetHue = colorSplash.hue
-    const range = colorSplash.range
+    const { hue, range } = colorSplash
     const boost = colorSplash.saturation ?? 1
     for (let i = 0; i < d.length; i += 4) {
-      const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255
-      const mx = Math.max(r, g, b), mn = Math.min(r, g, b)
-      const delta = mx - mn
-      let h = 0
-      if (delta > 0) {
-        if (mx === r) h = 60 * (((g - b) / delta) % 6)
-        else if (mx === g) h = 60 * ((b - r) / delta + 2)
-        else h = 60 * ((r - g) / delta + 4)
-        if (h < 0) h += 360
-      }
-      const sat = mx > 0 ? delta / mx : 0
-      let hueDiff = Math.abs(h - targetHue)
-      if (hueDiff > 180) hueDiff = 360 - hueDiff
-      if (hueDiff > range || sat < 0.08) {
-        const gray = Math.round((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]))
-        d[i] = gray
-        d[i + 1] = gray
-        d[i + 2] = gray
-      } else if (boost !== 1) {
-        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
-        d[i] = Math.min(255, Math.max(0, gray + (d[i] - gray) * boost))
-        d[i + 1] = Math.min(255, Math.max(0, gray + (d[i + 1] - gray) * boost))
-        d[i + 2] = Math.min(255, Math.max(0, gray + (d[i + 2] - gray) * boost))
-      }
+      const color = boost * keepHue(d[i], d[i + 1], d[i + 2], hue, range)
+      if (color === 1) continue
+      const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+      d[i] = gray + (d[i] - gray) * color
+      d[i + 1] = gray + (d[i + 1] - gray) * color
+      d[i + 2] = gray + (d[i + 2] - gray) * color
     }
     ctx.putImageData(imgData, 0, 0)
   }
