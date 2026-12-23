@@ -59,6 +59,11 @@ export function slider(page: Page, name: string): Locator {
     .first()
 }
 
+/** Desktop: opens a section of the tools that starts closed, with the link above them */
+export async function openSection(page: Page, name: string): Promise<void> {
+  await page.getByRole('toolbar', { name: /jump to tools/i }).getByRole('button', { name, exact: true }).click()
+}
+
 export async function openPhoto(page: Page, photo: PhotoFile): Promise<void> {
   await page.goto('/')
   await choosePhoto(page, photo)

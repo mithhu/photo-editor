@@ -147,6 +147,8 @@ export default function App() {
   useEffect(() => {
     if (!hasPhoto) return
     return whenIdle(() => {
+      // Safari never downloads a part again once it has failed, until the page is reloaded
+      if (!navigator.onLine) return
       ExportDialog.preload()
       ShareModal.preload()
     })

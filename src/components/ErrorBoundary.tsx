@@ -15,7 +15,7 @@ interface ErrorBoundaryState {
 
 const EXPLANATIONS: Record<PartFailure, string> = {
   offline: 'You seem to be offline, and this part has not been downloaded yet. Your work is safe. Connect to the internet, then try again.',
-  updated: 'The app may have been updated. Reload, then choose Restore to get your saved work back.',
+  updated: 'It could not be downloaded, maybe because the app was updated. Reload, then choose Restore to get your saved work back.',
   broken: 'Something went wrong in it. Try again, or reload and choose Restore to get your saved work back.',
 }
 
