@@ -267,17 +267,7 @@ export default function App() {
     }
     // Another photo may have been opened meanwhile
     if (imageSrcRef.current !== imageSrc) return
-    const { beauty: beautyHint, reshape: reshapeHint, ...adjustments } = analyzeAndEnhance(unedited)
-    applyChange((prev: EditState) => ({
-      ...prev,
-      ...adjustments,
-      beauty: beautyHint
-        ? { ...prev.beauty, ...beautyHint }
-        : prev.beauty,
-      faceReshape: reshapeHint
-        ? { ...prev.faceReshape, ...reshapeHint }
-        : prev.faceReshape,
-    }))
+    applyChange(analyzeAndEnhance(unedited))
     announce('Photo enhanced')
   }
 
