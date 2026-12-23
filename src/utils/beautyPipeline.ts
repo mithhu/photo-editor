@@ -1,16 +1,19 @@
 /**
  * Combined beauty pipeline: single face detection, then beauty + reshape + makeup.
- * Processes at a capped resolution and returns only the pixels that changed, to
- * be drawn over the full-size photo.
- * Caches face detection results so slider tweaks skip the expensive TF.js inference.
+ * Works on the area around each face, so faces keep their detail in large photos,
+ * and returns only the pixels that changed, to be drawn over the photo.
+ * Caches face detection results so slider tweaks skip the expensive detection.
  */
 
 import type { BeautySettings, ReshapeSettings, MakeupSettings, DetectedFace, EmotionSettings, AgeTransformSettings, FaceKeypoint } from '../types'
 import { detectFaceLandmarks } from './faceMesh'
 import { applyBeautyToImageData } from './beautyFilters'
-import { applyReshapeToImageData } from './faceReshape'
 import { applyMakeupToCanvas } from './virtualMakeup'
-import { writeChangeMask } from '../render/changeMask'
+import { TUNED_SIZE, type EffectScale } from './effectScale'
+import { applyReshapeToImageData, computeFaceEllipse } from './faceReshape'
+import { maskMargin, writeChangeMask } from '../render/changeMask'
+import { drawFaceLayers, faceArea, type FaceLayer } from '../render/faceLayer'
+import type { Size } from '../render/layout'
 import { sourceSize, type PhotoSource } from '../render/retouch'
 
 export function hasActiveBeauty(beauty: BeautySettings | null | undefined): boolean {
@@ -33,42 +36,151 @@ export function hasActiveAge(age: AgeTransformSettings | null | undefined): bool
   return !!(age && age.offset !== 0 && age.intensity > 0)
 }
 
-const MAX_DIM = 1024
+/** Longest side of the area worked on for one face. Larger is slower but sharper. */
+const MAX_FACE_DIM = 1536
+/** Blush fades out well past the cheeks; in pixels of the reduced photo */
+const BLUSH_MARGIN = 30
 /** Enough for the open photo plus the one a batch is working on */
 const MAX_CACHED_PHOTOS = 3
 
-const faceCache = new Map<string, DetectedFace[]>()
-
-interface PipelineResult {
-  /** Transparent wherever the effects changed nothing */
-  canvas: HTMLCanvasElement
-  width: number
-  height: number
+interface CachedFaces {
+  size: Size
+  /** In pixels of a photo with that size */
+  faces: Promise<DetectedFace[]>
 }
 
-function drawReduced(source: PhotoSource, maxDim: number): HTMLCanvasElement {
-  const { w, h } = sourceSize(source)
-  const scale = Math.min(1, maxDim / Math.max(w, h))
+const faceCache = new Map<string, CachedFaces>()
+
+function createCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(w * scale))
-  canvas.height = Math.max(1, Math.round(h * scale))
-  canvas.getContext('2d', { willReadFrequently: true })!.drawImage(source, 0, 0, canvas.width, canvas.height)
+  canvas.width = Math.max(1, Math.round(width))
+  canvas.height = Math.max(1, Math.round(height))
   return canvas
 }
 
-/** Landmarks in `canvas` pixels. Retouched versions of one photo share a cacheKey. */
-async function getFaces(canvas: HTMLCanvasElement, cacheKey: string): Promise<DetectedFace[]> {
-  const key = `${canvas.width}x${canvas.height}:${cacheKey}`
-  const cached = faceCache.get(key)
-  if (cached) return cached
+/** Pixels per photo pixel at the size used for detection, which effects are tuned for */
+const reducedScale = ({ w, h }: Size): number => Math.min(1, TUNED_SIZE / Math.max(w, h))
+
+async function findFaces(source: PhotoSource, size: Size): Promise<DetectedFace[]> {
+  const scale = reducedScale(size)
+  const canvas = createCanvas(size.w * scale, size.h * scale)
+  const ctx = canvas.getContext('2d')!
+  // See-through areas would be black, which hides faces from the model.
+  ctx.fillStyle = '#808080'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height)
   const faces = await detectFaceLandmarks(canvas)
-  if (faces.length > 0) {
-    faceCache.set(key, faces)
-    if (faceCache.size > MAX_CACHED_PHOTOS) faceCache.delete(faceCache.keys().next().value!)
-  }
-  return faces
+  return faces.map((face) => scaleFace(face, size.w / canvas.width, size.h / canvas.height))
 }
 
+function scaleFace(face: DetectedFace, x: number, y: number, dx = 0, dy = 0): DetectedFace {
+  return { keypoints: face.keypoints.map((kp) => ({ ...kp, x: kp.x * x + dx, y: kp.y * y + dy })) }
+}
+
+/**
+ * Faces in photo pixels, empty if there are none. Rejects if the face model cannot run.
+ * `cacheKey` identifies the photo; retouched versions of one photo share it.
+ */
+export async function getFaces(source: PhotoSource, cacheKey: string): Promise<DetectedFace[]> {
+  const size = sourceSize(source)
+  let entry = faceCache.get(cacheKey)
+  if (!entry) {
+    entry = { size, faces: findFaces(source, size) }
+    faceCache.set(cacheKey, entry)
+    if (faceCache.size > MAX_CACHED_PHOTOS) faceCache.delete(faceCache.keys().next().value!)
+    const added = entry
+    added.faces.catch(() => { if (faceCache.get(cacheKey) === added) faceCache.delete(cacheKey) })
+  }
+  const faces = await entry.faces
+  // A retouched copy can be smaller than the photo itself.
+  const x = size.w / entry.size.w, y = size.h / entry.size.h
+  return x === 1 && y === 1 ? faces : faces.map((face) => scaleFace(face, x, y))
+}
+
+interface FaceEffects {
+  beauty: BeautySettings | null
+  reshape: ReshapeSettings | null
+  makeup: MakeupSettings | null
+  emotion: EmotionSettings | null
+  age: AgeTransformSettings | null
+}
+
+/** Makeup is painted on top and would otherwise also color what is see-through. */
+function keepAlpha(ctx: CanvasRenderingContext2D, before: ImageData): void {
+  const { width, height } = before
+  const image = ctx.getImageData(0, 0, width, height)
+  for (let i = 3; i < image.data.length; i += 4) image.data[i] = before.data[i]
+  ctx.putImageData(image, 0, 0)
+}
+
+async function retouchFace(photo: PhotoSource, size: Size, done: FaceLayer[], face: DetectedFace, effects: FaceEffects): Promise<FaceLayer | null> {
+  const ellipse = computeFaceEllipse(face.keypoints)
+  if (!ellipse) return null
+  const reduced = reducedScale(size)
+  const tuned = { photoWidth: Math.round(size.w * reduced), photoHeight: Math.round(size.h * reduced) }
+  const margin = maskMargin({ ...tuned, unit: 1 }) + (effects.makeup ? BLUSH_MARGIN : 0)
+  const area = faceArea(ellipse, size, margin / reduced, effects.age !== null)
+  if (!area) return null
+
+  const fit = Math.min(1, MAX_FACE_DIM / Math.max(area.w, area.h))
+  const canvas = createCanvas(area.w * fit, area.h * fit)
+  const { width, height } = canvas
+  const scale: EffectScale = { ...tuned, unit: fit / reduced }
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(photo, area.x, area.y, area.w, area.h, 0, 0, width, height)
+  if (done.length > 0) {
+    // Faces close together overlap: carry on from the ones already changed.
+    ctx.save()
+    ctx.setTransform(width / area.w, 0, 0, height / area.h, -area.x * width / area.w, -area.y * height / area.h)
+    drawFaceLayers(ctx, done, size)
+    ctx.restore()
+  }
+  const kp = scaleFace(face, width / area.w, height / area.h, -area.x * width / area.w, -area.y * height / area.h).keypoints
+  const before = ctx.getImageData(0, 0, width, height)
+
+  if (effects.beauty) {
+    const image = ctx.getImageData(0, 0, width, height)
+    applyBeautyToImageData(image, kp, effects.beauty, scale)
+    ctx.putImageData(image, 0, 0)
+  }
+  if (effects.reshape) {
+    ctx.putImageData(applyReshapeToImageData(ctx.getImageData(0, 0, width, height), kp, effects.reshape), 0, 0)
+  }
+  if (effects.makeup) {
+    const bare = ctx.getImageData(0, 0, width, height)
+    applyMakeupToCanvas(canvas, kp, effects.makeup, scale)
+    keepAlpha(ctx, bare)
+  }
+  const replaceWith = (result: HTMLCanvasElement | null): void => {
+    if (!result) return
+    ctx.clearRect(0, 0, width, height)
+    ctx.drawImage(result, 0, 0)
+  }
+  if (effects.emotion) {
+    const { applyEmotionTransform } = await import('./emotionTransform')
+    replaceWith(applyEmotionTransform(canvas, kp, effects.emotion.type, effects.emotion.intensity))
+  }
+  if (effects.age) {
+    const { applyAgeTransform } = await import('./ageTransform')
+    replaceWith(applyAgeTransform(canvas, kp, effects.age, scale))
+  }
+
+  const after = ctx.getImageData(0, 0, width, height)
+  const removed = writeChangeMask(before.data, after.data, width, height, scale)
+  ctx.putImageData(after, 0, 0)
+  let remove: HTMLCanvasElement | null = null
+  if (removed) {
+    remove = createCanvas(width, height)
+    const pixels = new ImageData(width, height)
+    pixels.data.set(removed)
+    remove.getContext('2d')!.putImageData(pixels, 0, 0)
+  }
+  return { canvas, remove, area: { x: area.x / size.w, y: area.y / size.h, w: area.w / size.w, h: area.h / size.h } }
+}
+
+/** One layer per changed face, to be drawn in order. Null without effects or faces; rejects if the face model cannot run. */
 export async function runBeautyPipeline(
   source: PhotoSource,
   /** Identifies the photo; retouched versions of one photo share detected faces */
@@ -77,95 +189,35 @@ export async function runBeautyPipeline(
   reshapeSettings: ReshapeSettings,
   makeupSettings: MakeupSettings,
   emotionSettings?: EmotionSettings | null,
-  ageSettings?: AgeTransformSettings | null,
-  maxDim = MAX_DIM
-): Promise<PipelineResult | null> {
-  const doBeauty = hasActiveBeauty(beautySettings)
-  const doReshape = hasActiveReshape(reshapeSettings)
-  const doMakeup = hasActiveMakeup(makeupSettings)
-  const doEmotion = hasActiveEmotion(emotionSettings)
-  const doAge = hasActiveAge(ageSettings)
-
-  if (!doBeauty && !doReshape && !doMakeup && !doEmotion && !doAge) return null
-
-  const { w: width, h: height } = sourceSize(source)
-  if (width === 0 || height === 0) return null
-
-  const workCanvas = drawReduced(source, maxDim)
-  const { width: procW, height: procH } = workCanvas
-  const ctx = workCanvas.getContext('2d', { willReadFrequently: true })!
-
-  const faces = await getFaces(workCanvas, cacheKey)
-  if (!faces.length) {
-    console.warn('[Beauty] No faces detected')
-    return null
+  ageSettings?: AgeTransformSettings | null
+): Promise<FaceLayer[] | null> {
+  const effects: FaceEffects = {
+    beauty: hasActiveBeauty(beautySettings) ? beautySettings : null,
+    reshape: hasActiveReshape(reshapeSettings) ? reshapeSettings : null,
+    makeup: hasActiveMakeup(makeupSettings) ? makeupSettings : null,
+    emotion: hasActiveEmotion(emotionSettings) ? emotionSettings ?? null : null,
+    age: hasActiveAge(ageSettings) ? ageSettings ?? null : null,
   }
+  if (Object.values(effects).every((e) => e === null)) return null
 
-  const before = ctx.getImageData(0, 0, procW, procH)
+  const size = sourceSize(source)
+  if (size.w === 0 || size.h === 0) return null
 
-  for (const face of faces) {
-    const kp = face.keypoints
-
-    if (doBeauty) {
-      const imageData = ctx.getImageData(0, 0, procW, procH)
-      applyBeautyToImageData(imageData, kp, beautySettings)
-      ctx.putImageData(imageData, 0, 0)
-    }
-
-    if (doReshape) {
-      const srcData = ctx.getImageData(0, 0, procW, procH)
-      const dstData = applyReshapeToImageData(srcData, kp, reshapeSettings)
-      ctx.putImageData(dstData, 0, 0)
-    }
-
-    if (doMakeup) {
-      applyMakeupToCanvas(workCanvas, kp, makeupSettings)
-    }
-
-    if (doEmotion && emotionSettings) {
-      const { applyEmotionTransform } = await import('./emotionTransform')
-      const emotionResult = applyEmotionTransform(workCanvas, kp, emotionSettings.type, emotionSettings.intensity)
-      if (emotionResult) {
-        ctx.clearRect(0, 0, procW, procH)
-        ctx.drawImage(emotionResult, 0, 0)
-      }
-    }
-
-    if (doAge && ageSettings) {
-      const { applyAgeTransform } = await import('./ageTransform')
-      const ageResult = applyAgeTransform(workCanvas, kp, ageSettings)
-      if (ageResult) {
-        ctx.clearRect(0, 0, procW, procH)
-        ctx.drawImage(ageResult, 0, 0)
-      }
-    }
+  const layers: FaceLayer[] = []
+  for (const face of await getFaces(source, cacheKey)) {
+    const layer = await retouchFace(source, size, layers, face, effects)
+    if (layer) layers.push(layer)
   }
-
-  const after = ctx.getImageData(0, 0, procW, procH)
-  writeChangeMask(before.data, after.data, procW, procH)
-  ctx.putImageData(after, 0, 0)
-
-  return { canvas: workCanvas, width: procW, height: procH }
+  return layers.length > 0 ? layers : null
 }
 
 export function invalidateFaceCache(): void {
   faceCache.clear()
 }
 
-/** Landmarks of the first face, in photo pixels */
-export async function detectAndCacheKeypoints(
-  imageElement: HTMLImageElement
-): Promise<FaceKeypoint[] | null> {
-  const w = imageElement.naturalWidth
-  const h = imageElement.naturalHeight
-  if (!w || !h) return null
-
-  const canvas = drawReduced(imageElement, MAX_DIM)
-  const faces = await getFaces(canvas, imageElement.src)
-  if (!faces.length) return null
-  return faces[0].keypoints.map((kp) => ({
-    ...kp,
-    x: (kp.x / canvas.width) * w,
-    y: (kp.y / canvas.height) * h,
-  }))
+/** Landmarks of the first face in photo pixels, or null without one. Rejects if the face model cannot run. */
+export async function detectAndCacheKeypoints(imageElement: HTMLImageElement): Promise<FaceKeypoint[] | null> {
+  if (!imageElement.naturalWidth || !imageElement.naturalHeight) return null
+  const faces = await getFaces(imageElement, imageElement.src)
+  return faces[0]?.keypoints ?? null
 }

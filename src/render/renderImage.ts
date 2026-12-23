@@ -6,6 +6,7 @@
 import { FILTER_PRESETS } from '../constants'
 import type { EditState, FaceKeypoint } from '../types'
 import { renderWithWebGL } from '../utils/webglRenderer'
+import { drawFaceLayers, type FaceLayer } from './faceLayer'
 import { computeLayout, computeOutputSize, sourceToLayout, type Layout, type Matrix, type OutputSize, type Size } from './layout'
 import { getRenderLimits } from './limits'
 import { processPixels } from './pixelWorkerClient'
@@ -19,7 +20,7 @@ export interface RenderInput {
   /** Space the preview had available; fixes the size of text, brushes and frames */
   viewport: Size
   /** Output of the face pipeline for the retouched source, if any */
-  beauty?: HTMLCanvasElement | null
+  beauty?: FaceLayer[] | null
   /** Landmarks in source pixels */
   faceKeypoints?: FaceKeypoint[] | null
 }
@@ -82,7 +83,7 @@ export function computeGeometry(source: Size, edits: EditState, viewport: Size):
 export function renderBase(
   canvas: HTMLCanvasElement,
   photo: PhotoSource,
-  beauty: HTMLCanvasElement | null | undefined,
+  beauty: FaceLayer[] | null | undefined,
   { layout, toLayout, source }: Geometry,
   edits: EditState,
   pixelRatio: number,
@@ -100,7 +101,7 @@ export function renderBase(
   const covers = crop.x <= 0 && crop.y <= 0 && crop.w >= source.w && crop.h >= source.h
   if (!covers) ctx.clip()
   ctx.drawImage(photo, 0, 0, source.w, source.h)
-  if (beauty) ctx.drawImage(beauty, 0, 0, source.w, source.h)
+  if (beauty) drawFaceLayers(ctx, beauty, source)
   ctx.restore()
 
   const filterOps = edits.preset === 'none' ? [] : FILTER_PRESETS.find((p) => p.id === edits.preset)?.ops ?? []

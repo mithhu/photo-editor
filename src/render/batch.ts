@@ -3,7 +3,8 @@ import type { EditState, FaceKeypoint, Resize } from '../types'
 import {
   detectAndCacheKeypoints, hasActiveAge, hasActiveBeauty, hasActiveEmotion, hasActiveMakeup, hasActiveReshape, runBeautyPipeline,
 } from '../utils/beautyPipeline'
-import { isFaceMeshReady } from '../utils/faceMesh'
+import { getFaceToolsStatus } from '../utils/faceMesh'
+import type { FaceLayer } from './faceLayer'
 import type { Size } from './layout'
 import { getOutputSize, renderImage } from './renderImage'
 
@@ -95,21 +96,20 @@ export async function renderForBatch(photo: HTMLImageElement, edits: EditState, 
   const hasStickers = edits.faceStickers.length > 0
   const notes: string[] = []
   let faceKeypoints: FaceKeypoint[] | null = null
-  let faceLayer: HTMLCanvasElement | null = null
+  let faceLayers: FaceLayer[] | null = null
 
   if (hasFaceEffects || hasStickers) {
     const skipped = [hasFaceEffects && 'face effects', hasStickers && 'face stickers'].filter(Boolean).join(' and ')
     try {
       faceKeypoints = await detectAndCacheKeypoints(photo)
       if (!faceKeypoints) {
-        notes.push(isFaceMeshReady() ? `No face found, so ${skipped} were left out` : `Face tools could not load, so ${skipped} were left out`)
+        notes.push(`No face found, so ${skipped} were left out`)
       } else if (hasFaceEffects) {
-        const result = await runBeautyPipeline(photo, photo.src, beauty, faceReshape, makeup, emotion, ageTransform)
-        faceLayer = result?.canvas ?? null
+        faceLayers = await runBeautyPipeline(photo, photo.src, beauty, faceReshape, makeup, emotion, ageTransform)
       }
     } catch (err) {
       console.warn('[Batch]', err)
-      notes.push('Face effects failed and were left out')
+      notes.push(getFaceToolsStatus() === 'failed' ? `Face tools could not load, so ${skipped} were left out` : 'Face effects failed and were left out')
     }
   }
 
@@ -124,7 +124,7 @@ export async function renderForBatch(photo: HTMLImageElement, edits: EditState, 
       faceStickers: faceKeypoints ? edits.faceStickers : [],
     },
     viewport,
-    beauty: faceLayer,
+    beauty: faceLayers,
     faceKeypoints,
   })
   if (limited) notes.push('Made smaller to fit what this device can handle')

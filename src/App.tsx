@@ -3,8 +3,10 @@ import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
 import { useEditHistory } from './hooks/useEditHistory'
+import { useFaceToolsRecovery } from './hooks/useFaceTools'
 import { useProjectSave } from './hooks/useProjectSave'
 import { analyzeAndEnhance } from './utils/autoEnhance'
+import { loadFaceMesh } from './utils/faceMesh'
 import { ImageUpload, EditorHeader, ShortcutsOverlay } from './components'
 import { OnboardingTour } from './components/OnboardingTour'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -125,6 +127,7 @@ export default function App() {
 
   const [beautyProcessing, setBeautyProcessing] = useState<boolean>(false)
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
+  const faceToolsRecovery = useFaceToolsRecovery()
   const [showTour, setShowTour] = useState<boolean>(false)
 
   const handleTourComplete = useCallback(() => setShowTour(false), [])
@@ -137,7 +140,7 @@ export default function App() {
       return
     }
     let stale = false
-    import('./utils/faceMesh').then(m => m.loadFaceMesh())
+    loadFaceMesh().catch(() => undefined)
     const img = new Image()
     img.onload = () => {
       import('./utils/beautyPipeline').then(m => {
@@ -149,7 +152,7 @@ export default function App() {
     }
     img.src = imageSrc
     return () => { stale = true }
-  }, [imageSrc])
+  }, [imageSrc, faceToolsRecovery])
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -283,6 +286,8 @@ export default function App() {
   const handleNewImage = (): void => {
     openImage(null)
     clear()
+    // Remembered faces are filed under the photo's data, which would stay in memory
+    import('./utils/beautyPipeline').then((m) => m.invalidateFaceCache()).catch(() => undefined)
   }
 
   const handleRestore = (): void => {

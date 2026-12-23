@@ -1,4 +1,7 @@
-const CACHE_NAME = 'photosai-v13'
+const CACHE_NAME = 'photosai-v14'
+/** Large files with a version in their path. Kept when the app updates. */
+const MODEL_CACHE = 'photosai-models'
+const MODEL_PATH = '/mediapipe/'
 const STATIC_ASSETS = ['/', '/index.html', '/favicon.svg']
 
 self.addEventListener('install', (event) => {
@@ -12,7 +15,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== MODEL_CACHE).map((k) => caches.delete(k)))
     )
   )
   self.clients.claim()
@@ -33,9 +36,31 @@ function isModelRequest(url) {
   )
 }
 
+async function fromModelCache(request) {
+  const cache = await caches.open(MODEL_CACHE)
+  const cached = await cache.match(request)
+  if (cached) return cached
+  const response = await fetch(request)
+  // Some hosts answer a missing file with the app's own page.
+  if (response.ok && !response.headers.get('content-type')?.includes('text/html')) {
+    const folder = request.url.slice(0, request.url.lastIndexOf('/'))
+    const outdated = (await cache.keys()).filter((k) => !k.url.startsWith(folder))
+    await Promise.all(outdated.map((k) => cache.delete(k)))
+    // A full disk must not stop the model from loading.
+    cache.put(request, response.clone()).catch(() => undefined)
+  }
+  return response
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event
   if (request.method !== 'GET') return
+
+  const url = new URL(request.url)
+  if (url.origin === self.location.origin && url.pathname.startsWith(MODEL_PATH)) {
+    event.respondWith(fromModelCache(request))
+    return
+  }
 
   if (isModelRequest(request.url)) {
     event.respondWith(

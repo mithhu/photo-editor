@@ -1,117 +1,142 @@
 /**
- * Face mesh detection using MediaPipe Face Mesh via TensorFlow.js.
- * Returns 468 3D landmarks per detected face.
+ * Face landmarks from MediaPipe Face Mesh: 468 points plus 10 for the irises.
  *
- * Includes robust error handling, singleton model loading, and
- * a loading promise that callers can await for UI indicators.
+ * The model ships with the app (see vite.config.js), so it needs no other
+ * website. It is downloaded the first time a photo is opened.
  */
-
+import type { FaceMesh, FaceMeshConfig, NormalizedLandmarkList, Results } from '@mediapipe/face_mesh'
 import type { DetectedFace } from '../types'
 
-interface FaceDetector {
-  estimateFaces(input: HTMLCanvasElement | HTMLImageElement, config?: { staticImageMode: boolean }): Promise<DetectedFace[]>
-}
+export type FaceToolsStatus = 'idle' | 'loading' | 'ready' | 'failed'
 
-/** Without this the model tracks faces like video and reuses the previous photo's position. */
-const STILL_PHOTO = { staticImageMode: true }
-
-let detector: FaceDetector | null = null
-let loadingPromise: Promise<FaceDetector | null> | null = null
-let loadFailed: boolean = false
-
-/**
- * Load the face mesh model. Returns the same promise if already loading.
- * Caches the detector for reuse across calls.
- */
-export async function loadFaceMesh(): Promise<FaceDetector | null> {
-  if (detector) return detector
-  if (loadFailed) return null
-
-  if (loadingPromise) return loadingPromise
-
-  loadingPromise = (async (): Promise<FaceDetector | null> => {
-    try {
-      const tf = await import('@tensorflow/tfjs')
-      await tf.ready()
-
-      const faceLandmarksDetection = await import('@tensorflow-models/face-landmarks-detection')
-
-      detector = await faceLandmarksDetection.createDetector(
-        faceLandmarksDetection.SupportedModels.MediaPipeFaceMesh,
-        {
-          runtime: 'tfjs',
-          refineLandmarks: true,
-          maxFaces: 4,
-        }
-      ) as unknown as FaceDetector
-
-      // Warm-up inference: the first estimateFaces call is slow due to
-      // GPU shader compilation. Run on a tiny canvas so it's nearly free.
-      try {
-        const warmup = document.createElement('canvas')
-        warmup.width = 32
-        warmup.height = 32
-        await detector.estimateFaces(warmup, STILL_PHOTO)
-      } catch {
-        // Warm-up failure is non-critical
-      }
-
-      return detector
-    } catch (err) {
-      console.error('[FaceMesh] Model failed to load:', err)
-      loadFailed = true
-      return null
-    } finally {
-      loadingPromise = null
-    }
-  })()
-
-  return loadingPromise
-}
-
-/**
- * Detect face landmarks from an image element or canvas.
- * Returns empty array if model isn't available or detection fails.
- */
-export async function detectFaceLandmarks(
-  input: HTMLImageElement | HTMLCanvasElement | OffscreenCanvas
-): Promise<DetectedFace[]> {
-  try {
-    const det = await loadFaceMesh()
-    if (!det) {
-      console.warn('[FaceMesh] Detector not available')
-      return []
-    }
-
-    // OffscreenCanvas isn't supported by TF.js — convert to a regular canvas
-    if (typeof OffscreenCanvas !== 'undefined' && input instanceof OffscreenCanvas) {
-      const tempCanvas = document.createElement('canvas')
-      tempCanvas.width = input.width
-      tempCanvas.height = input.height
-      const tCtx = tempCanvas.getContext('2d')!
-      tCtx.drawImage(input, 0, 0)
-      return await det.estimateFaces(tempCanvas, STILL_PHOTO)
-    }
-
-    return await det.estimateFaces(input as HTMLCanvasElement | HTMLImageElement, STILL_PHOTO)
-  } catch (err) {
-    console.warn('[FaceMesh] Detection failed:', (err as Error).message)
-    return []
+declare global {
+  interface Window {
+    /** face_mesh.js is a plain script that adds its class to the page */
+    FaceMesh?: new (config: FaceMeshConfig) => FaceMesh
   }
 }
 
-/**
- * Check if the face mesh model is currently loading.
- */
-export function isFaceMeshLoading(): boolean {
-  return loadingPromise !== null
+const MIME_TYPES: Record<string, string> = { js: 'text/javascript', wasm: 'application/wasm' }
+
+/** Smallest module using SIMD, which older browsers reject */
+const SIMD_TEST = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 10, 9, 1, 7, 0, 65, 0, 253, 15, 26, 11])
+
+let loading: Promise<FaceMesh> | null = null
+/** MediaPipe can only look at one photo at a time */
+let queue: Promise<unknown> = Promise.resolve()
+
+let status: FaceToolsStatus = 'idle'
+const listeners = new Set<() => void>()
+
+function setStatus(next: FaceToolsStatus): void {
+  if (next === status) return
+  status = next
+  listeners.forEach((listener) => listener())
 }
 
-/**
- * Check if the face mesh model loaded successfully.
- */
-export function isFaceMeshReady(): boolean {
-  return detector !== null
+export function getFaceToolsStatus(): FaceToolsStatus {
+  return status
+}
+
+export function subscribeToFaceTools(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+async function fetchFile(name: string): Promise<string> {
+  const response = await fetch(`${import.meta.env.BASE_URL}${import.meta.env.VITE_FACE_MESH_DIR}/${name}`)
+  // Some hosts answer a missing file with the app's own page.
+  if (!response.ok || response.headers.get('content-type')?.includes('text/html')) {
+    throw new Error(`${name} is missing (${response.status})`)
+  }
+  const type = MIME_TYPES[name.split('.').pop() ?? ''] ?? 'application/octet-stream'
+  return URL.createObjectURL(new Blob([await response.arrayBuffer()], { type }))
+}
+
+function runScript(url: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = url
+    script.onload = () => { script.remove(); resolve() }
+    script.onerror = () => { script.remove(); reject(new Error('The face model could not start')) }
+    document.head.appendChild(script)
+  })
+}
+
+/** Without WebGL, MediaPipe shows a browser alert and then hangs. */
+function assertWebGL(): void {
+  const canvas = document.createElement('canvas')
+  const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')
+  if (!gl) throw new Error('Face tools need graphics acceleration')
+  gl.getExtension('WEBGL_lose_context')?.loseContext()
+}
+
+async function startFaceMesh(): Promise<FaceMesh> {
+  assertWebGL()
+  const wasm = WebAssembly.validate(SIMD_TEST) ? 'face_mesh_solution_simd_wasm_bin' : 'face_mesh_solution_wasm_bin'
+  const names = [
+    'face_mesh.js', 'face_mesh.binarypb', 'face_mesh_solution_packed_assets_loader.js',
+    'face_mesh_solution_packed_assets.data', `${wasm}.js`, `${wasm}.wasm`,
+  ]
+  // MediaPipe never reports a failed download, so fetch everything first and hand over local copies.
+  const downloads = await Promise.allSettled(names.map(fetchFile))
+  const urls = new Map<string, string>()
+  downloads.forEach((d, i) => { if (d.status === 'fulfilled') urls.set(names[i], d.value) })
+  try {
+    const failed = downloads.find((d) => d.status === 'rejected')
+    if (failed) throw failed.reason
+    if (!window.FaceMesh) await runScript(urls.get('face_mesh.js')!)
+    if (!window.FaceMesh) throw new Error('The face model could not start')
+    const mesh = new window.FaceMesh({ locateFile: (name) => urls.get(name) ?? name })
+    mesh.setOptions({ maxNumFaces: 4, refineLandmarks: true, selfieMode: false })
+    await mesh.initialize()
+    return mesh
+  } finally {
+    urls.forEach((url) => URL.revokeObjectURL(url))
+  }
+}
+
+/** Get the model ready. After a failure, the next call tries again. */
+export function loadFaceMesh(): Promise<FaceMesh> {
+  if (!loading) {
+    setStatus('loading')
+    loading = startFaceMesh()
+    loading.then(() => setStatus('ready'), (err) => {
+      console.warn('[FaceMesh] Could not load:', err)
+      loading = null
+      setStatus('failed')
+    })
+  }
+  return loading
+}
+
+function toPixels(landmarks: NormalizedLandmarkList, width: number, height: number): DetectedFace {
+  return { keypoints: landmarks.map(({ x, y, z }) => ({ x: x * width, y: y * height, z: z * width })) }
+}
+
+async function detect(input: HTMLCanvasElement): Promise<DetectedFace[]> {
+  const mesh = await loadFaceMesh()
+  let found: NormalizedLandmarkList[] = []
+  try {
+    // It follows faces like in a video, and would start from the last photo's position.
+    mesh.reset()
+    mesh.onResults((results: Results) => { found = results.multiFaceLandmarks ?? [] })
+    await mesh.send({ image: input })
+  } catch (err) {
+    // A crashed model stays broken, so start a new one next time.
+    loading = null
+    setStatus('failed')
+    mesh.close().catch(() => undefined)
+    throw err
+  }
+  return found.map((landmarks) => toPixels(landmarks, input.width, input.height))
+}
+
+/** Landmarks in `input` pixels, or an empty list without faces. Rejects if the model cannot run. */
+export function detectFaceLandmarks(input: HTMLCanvasElement): Promise<DetectedFace[]> {
+  const result = queue.then(() => detect(input))
+  queue = result.catch(() => undefined)
+  return result
 }
 
 /**

@@ -8,70 +8,15 @@
 
 import type { FaceKeypoint, EmotionType } from '../types'
 import { FACE_REGIONS } from './faceMesh'
+import { computeFaceEllipse } from './faceReshape'
+import { warpPixels } from './warp'
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v
 }
 
-function sampleBilinear(
-  data: Uint8ClampedArray,
-  width: number,
-  height: number,
-  fx: number,
-  fy: number
-): [number, number, number, number] {
-  const x0 = clamp(Math.floor(fx), 0, width - 1)
-  const y0 = clamp(Math.floor(fy), 0, height - 1)
-  const x1 = Math.min(x0 + 1, width - 1)
-  const y1 = Math.min(y0 + 1, height - 1)
-  const dx = fx - x0
-  const dy = fy - y0
-
-  const i00 = (y0 * width + x0) * 4
-  const i10 = (y0 * width + x1) * 4
-  const i01 = (y1 * width + x0) * 4
-  const i11 = (y1 * width + x1) * 4
-
-  const w00 = (1 - dx) * (1 - dy)
-  const w10 = dx * (1 - dy)
-  const w01 = (1 - dx) * dy
-  const w11 = dx * dy
-
-  return [
-    data[i00] * w00 + data[i10] * w10 + data[i01] * w01 + data[i11] * w11,
-    data[i00 + 1] * w00 + data[i10 + 1] * w10 + data[i01 + 1] * w01 + data[i11 + 1] * w11,
-    data[i00 + 2] * w00 + data[i10 + 2] * w10 + data[i01 + 2] * w01 + data[i11 + 2] * w11,
-    data[i00 + 3] * w00 + data[i10 + 3] * w10 + data[i01 + 3] * w01 + data[i11 + 3] * w11,
-  ]
-}
-
 function smoothFalloff(t: number): number {
   return t * t * (3 - 2 * t)
-}
-
-interface FaceEllipse {
-  cx: number
-  cy: number
-  rx: number
-  ry: number
-}
-
-function computeFaceEllipse(keypoints: FaceKeypoint[]): FaceEllipse | null {
-  const oval = FACE_REGIONS.faceOval.map(i => keypoints[i]).filter(Boolean)
-  if (oval.length < 10) return null
-
-  let cx = 0, cy = 0
-  oval.forEach(p => { cx += p.x; cy += p.y })
-  cx /= oval.length
-  cy /= oval.length
-
-  let maxRx = 0, maxRy = 0
-  oval.forEach(p => {
-    maxRx = Math.max(maxRx, Math.abs(p.x - cx))
-    maxRy = Math.max(maxRy, Math.abs(p.y - cy))
-  })
-
-  return { cx, cy, rx: maxRx, ry: maxRy }
 }
 
 /**
@@ -574,32 +519,8 @@ export function applyEmotionTransform(
 
   // Apply displacement field with bilinear sampling
   const srcImageData = workCtx.getImageData(0, 0, width, height)
-  const sd = srcImageData.data
-  const dstImageData = workCtx.createImageData(width, height)
-  const dd = dstImageData.data
-
-  // Copy entire source first (pixels outside the bounding box stay untouched)
-  dd.set(sd)
-
-  for (let y = by0; y <= by1; y++) {
-    for (let x = bx0; x <= bx1; x++) {
-      const li = ((y - by0) * bw + (x - bx0)) * 2
-      const dx = dispXY[li]
-      const dy = dispXY[li + 1]
-      if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) continue
-
-      const srcX = clamp(x - dx, 0, width - 1)
-      const srcY = clamp(y - dy, 0, height - 1)
-
-      const [r, g, b, a] = sampleBilinear(sd, width, height, srcX, srcY)
-      const di = (y * width + x) * 4
-      dd[di] = r
-      dd[di + 1] = g
-      dd[di + 2] = b
-      dd[di + 3] = a
-    }
-  }
-
+  const dstImageData = new ImageData(new Uint8ClampedArray(srcImageData.data), width, height)
+  warpPixels(srcImageData.data, dstImageData.data, width, height, { x: bx0, y: by0, width: bw, height: bh, offsets: dispXY })
   workCtx.putImageData(dstImageData, 0, 0)
 
   // Draw overlays for cry emotion

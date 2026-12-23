@@ -1,4 +1,5 @@
 import React, { useState, useCallback } from 'react'
+import { FaceToolsNotice } from './FaceToolsNotice'
 import { Slider } from './Slider'
 import { MAKEUP_PRESETS } from '../utils/virtualMakeup'
 import type { BeautySettings, ReshapeSettings, MakeupSettings, EditState } from '../types'
@@ -116,6 +117,8 @@ export function BeautyPanel({ beauty, faceReshape, makeup, onUpdate, onSliderUpd
           Reset
         </button>
       </div>
+
+      <FaceToolsNotice />
 
       {/* Tabs */}
       <div className="flex gap-1 bg-zinc-800/50 rounded-lg p-0.5">
