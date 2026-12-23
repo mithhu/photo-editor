@@ -29,6 +29,7 @@ export function usePreviewSharpness(zoom: number, redrawRef: RefObject<(() => vo
   const settle = useCallback(() => {
     clearTimeout(timerRef.current)
     timerRef.current = setTimeout(() => {
+      timerRef.current = undefined
       nextRef.current = 'settled'
       redrawRef.current?.()
     }, SETTLE_MS)
@@ -61,6 +62,8 @@ export function usePreviewSharpness(zoom: number, redrawRef: RefObject<(() => vo
     },
     keep: () => { nextRef.current = 'finished' },
     measure: (part, start, end) => {
+      // Count the pause from the end of the frame, or a slow one would use it up in the middle of a drag
+      if (timerRef.current !== undefined) settle()
       if (shownRef.current <= screenRef.current) return
       costRef.current[part] = end - start
       if (part === 'overlays') return
