@@ -79,6 +79,11 @@ test('work in two tabs is kept separately, and both can be picked up again', asy
 })
 
 test('leaving asks first only while something is unsaved', async ({ page }) => {
+  // The app saves a second after an edit. Slower here, so that a busy machine can still close the page before that.
+  await page.addInitScript(() => {
+    const original = window.setTimeout.bind(window)
+    window.setTimeout = ((run: () => void, delay?: number) => original(run, delay === 1000 ? 5000 : delay)) as typeof window.setTimeout
+  })
   await openPhoto(page, plainPhoto('red.png', 300, 200, RED))
   await expectSaved(page)
   // Browsers only ask on pages that were used

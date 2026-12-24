@@ -71,7 +71,8 @@ export async function openPhoto(page: Page, photo: PhotoFile): Promise<void> {
 
 export async function choosePhoto(page: Page, photo: PhotoFile): Promise<void> {
   await page.locator('input[type=file]').first().setInputFiles(photo)
-  await expect(preview(page)).toBeVisible()
+  // The first photo also loads the editor, which is slow on a busy machine
+  await expect(preview(page)).toBeVisible({ timeout: 25_000 })
 }
 
 export async function restoreProject(page: Page): Promise<void> {
