@@ -42,7 +42,8 @@ test('a good photo is left as it is', async ({ page }) => {
 test('many photos at once, and one bad file does not stop the others', async ({ page }) => {
   await fixPhotos(page, [darkPhoto(), DAMAGED, darkPhoto(), plainPhoto('red.png', 300, 200, [90, 30, 30, 255])])
   const saved = await saveFixed(page, /^save all 3$/i, 3)
-  expect(saved.map(({ name }) => name).sort()).toEqual(['fixed-dark (2).jpg', 'fixed-dark.jpg', 'fixed-red.jpg'])
+  // WebKit on Linux saves the space as an underscore
+  expect(saved.map(({ name }) => name.replace('_(', ' (')).sort()).toEqual(['fixed-dark (2).jpg', 'fixed-dark.jpg', 'fixed-red.jpg'])
   await page.getByRole('button', { name: /damaged\.jpg, could not be fixed/i }).click()
   await expect(page.getByRole('alert').filter({ hasText: /can’t be opened/i })).toBeVisible()
 })

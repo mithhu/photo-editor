@@ -79,7 +79,7 @@ test('work in two tabs is kept separately, and both can be picked up again', asy
   await expect(slider(second, 'Brightness')).toHaveValue('0.5')
 })
 
-test('leaving asks first only while something is unsaved', async ({ page }) => {
+test('leaving asks first only while something is unsaved', async ({ page, browserName }) => {
   // The app saves a second after an edit. Slower here, so that a busy machine can still close the page before that.
   await page.addInitScript(() => {
     const original = window.setTimeout.bind(window)
@@ -99,6 +99,10 @@ test('leaving asks first only while something is unsaved', async ({ page }) => {
   await page.close({ runBeforeUnload: true })
   await expect.poll(() => questions).toEqual(['beforeunload'])
   await expectSaved(page)
+  const mayLeave = await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
+  expect(mayLeave).toBe(true)
+  // After one refusal, Playwright's WebKit never closes the page
+  if (browserName === 'webkit') return
   const closed = page.waitForEvent('close')
   await page.close({ runBeforeUnload: true })
   await closed
