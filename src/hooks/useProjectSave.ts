@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { hasEdits } from '../state/history'
 import { createProjectStore, type Project, type ProjectStore, type SavedProject } from '../state/projectStore'
 import type { EditState } from '../types'
@@ -129,7 +129,8 @@ export function useProjectSave(
     return () => clearTimeout(timer)
   }, [refresh])
 
-  useEffect(() => {
+  // Before the screen updates: a slow redraw must not leave a moment in which closing the tab loses the edit
+  useLayoutEffect(() => {
     if (!imageSrc || !originalImageSrc) return
     const previous = latestRef.current
     latestRef.current = { imageSrc, originalImageSrc, editState }
@@ -156,7 +157,7 @@ export function useProjectSave(
   }, [saveNow])
 
   const hasUnsaved = saveState.status === 'saving' || saveState.status === 'failed'
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!hasUnsaved) return
     const warn = (e: BeforeUnloadEvent): void => {
       if (reloadingRef.current) return
