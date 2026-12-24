@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 
+const onCI = !!process.env.CI
 const port = Number(process.env.E2E_PORT ?? 4173)
 const baseURL = `http://localhost:${port}`
 
@@ -22,12 +23,17 @@ const viewport = { width: 1280, height: 900 }
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
-  forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 3 : 2,
-  timeout: 45_000,
-  expect: { timeout: 10_000 },
-  reporter: process.env.CI ? [['github'], ['list'], ['html', { open: 'never' }]] : 'list',
+  forbidOnly: onCI,
+  retries: onCI ? 1 : 0,
+  // Drawing WebGL in software keeps about four processor cores busy per browser, which is all that GitHub's
+  // machines have. The workflow splits the tests over several machines instead.
+  workers: onCI ? 1 : 2,
+  timeout: onCI ? 90_000 : 45_000,
+  expect: { timeout: onCI ? 20_000 : 10_000 },
+  // When something is broken for every test, stop in time to write the report
+  maxFailures: onCI ? 8 : 0,
+  globalTimeout: onCI ? 15 * 60_000 : 0,
+  reporter: onCI ? [['github'], ['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL,
     // Requests made by a service worker can't be blocked in every browser. Its own test turns it on.
@@ -36,7 +42,8 @@ export default defineConfig({
       cookies: [],
       origins: [{ origin: baseURL, localStorage: [{ name: 'photosai-tour-completed', value: 'true' }] }],
     },
-    trace: 'retain-on-failure',
+    // Recording takes about a third more processor time, so on GitHub only the second try is recorded
+    trace: onCI ? 'on-first-retry' : 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   projects: [
