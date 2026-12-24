@@ -18,6 +18,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
     "test": "vitest run",
     "test:e2e": "vite build && playwright test",
+    "build:engine": "node scripts/build-engine.js",
+    "check:speed": "vitest run --config vitest.speed.config.js",
     "check:size": "node scripts/check-bundle-size.js"
   },
   "dependencies": {

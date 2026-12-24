@@ -5,6 +5,7 @@
  * All other effects have been moved to the WebGL pipeline.
  */
 
+import { loadEngine } from '../engine/engine'
 import { applyLUT } from '../utils/lutApply'
 import type { ParsedLUT } from '../utils/lutParser'
 
@@ -26,7 +27,7 @@ interface WorkerMessage {
   params: WorkerParams
 }
 
-self.onmessage = function (e: MessageEvent<WorkerMessage>) {
+async function run(e: MessageEvent<WorkerMessage>): Promise<void> {
   const { type, id, data, width, height, params } = e.data
 
   if (type === 'processPixels') {
@@ -35,7 +36,7 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
     const scale: number = params.effectScale || 1
 
     // LUT
-    if (lut) applyLUT(d, lut)
+    if (lut) applyLUT(d, lut, await loadEngine())
 
     // Glitch effect
     const glitchAmt: number = glitch || 0
@@ -129,4 +130,9 @@ self.onmessage = function (e: MessageEvent<WorkerMessage>) {
 
     self.postMessage({ type: 'pixelsProcessed', id, data: d.buffer, width, height }, [d.buffer])
   }
+}
+
+self.onmessage = (e: MessageEvent<WorkerMessage>) => {
+  // An error inside a promise would not reach the page
+  run(e).catch((error: unknown) => setTimeout(() => { throw error }))
 }

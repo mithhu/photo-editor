@@ -8,6 +8,7 @@
  * matches found below them, so a big hole still gets real full-size texture.
  */
 
+import type { Engine } from '../engine/engine'
 import { evenOut } from './evenOut'
 
 const R = 3
@@ -49,6 +50,8 @@ export interface InpaintInput {
   width: number
   height: number
   seed?: number
+  /** Does the two slowest loops in Rust, with the same result */
+  engine?: Engine | null
   onProgress?: (fraction: number) => void
 }
 
@@ -85,17 +88,22 @@ interface Field {
   depth: Uint16Array
 }
 
-type Random = () => number
+interface Random {
+  (): number
+  /** The engine takes over from here and hands it back */
+  state: number
+}
 
 /** Small fast generator (mulberry32), so a removal always gives the same result */
 function createRandom(seed: number): Random {
-  let a = seed | 0
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
+  const random = (() => {
+    const a = random.state = (random.state + 0x6d2b79f5) | 0
     let t = Math.imul(a ^ (a >>> 15), 1 | a)
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
+  }) as Random
+  random.state = seed | 0
+  return random
 }
 
 /** Marks every pixel within `radius` (in a square) of a marked one. */
@@ -261,6 +269,17 @@ function measure(level: Level, field: Field, guide: Float32Array | null): void {
   }
 }
 
+/** Finds better matches for the picture as it is now. */
+function improve(level: Level, field: Field, bothWays: boolean, reach: number, random: Random, guide: Float32Array | null, engine: Engine | null): void {
+  if (engine) {
+    random.state = engine.matchPatches(level, guide, field, reach, bothWays, random.state)
+    return
+  }
+  measure(level, field, guide)
+  search(level, field, false, reach, random, guide)
+  if (bothWays) search(level, field, true, reach, random, guide)
+}
+
 /** One PatchMatch pass: try the neighbours' matches, then random ones ever closer to the best. */
 function search(level: Level, field: Field, reverse: boolean, reach: number, random: Random, guide: Float32Array | null): void {
   const { w, h, img, valid } = level
@@ -315,16 +334,31 @@ interface Votes {
 }
 
 /** Blend the overlapping matches. `focus` above 1 trusts the best ones more, which is sharper. */
-function vote(level: Level, field: Field, focus: number, equal: boolean): Votes {
+function vote(level: Level, field: Field, focus: number, equal: boolean, engine: Engine | null): Votes {
   const vw = field.w + 2 * R, vh = field.h + 2 * R
   const sum = new Float32Array(vw * vh * 4)
   const weight = new Float32Array(vw * vh)
   const k = equal ? 0 : -focus / (2 * costScale(field))
-  const { img, w } = level
+  const trust = new Float64Array(field.active.length)
+  for (let i = 0; i < trust.length; i++) {
+    if (field.active[i]) trust[i] = Math.exp(k * field.cost[i]) * Math.pow(1.3, -Math.min(field.depth[i], 60)) + 1e-12
+  }
+  if (engine) engine.addPatches(level, field, trust, sum, weight)
+  else addPatches(level, field, trust, sum, weight)
+  for (let i = 0; i < weight.length; i++) {
+    if (!weight[i]) continue
+    for (let c = 0; c < 4; c++) sum[i * 4 + c] /= weight[i]
+  }
+  return { x0: field.x0 - R, y0: field.y0 - R, w: vw, h: vh, rgba: sum }
+}
+
+/** Adds every matched patch, times its trust, to the pixels it covers. */
+function addPatches({ img, w }: Level, field: Field, trusts: Float64Array, sum: Float32Array, weight: Float32Array): void {
+  const vw = field.w + 2 * R
   for (let y = 0, i = 0; y < field.h; y++) {
     for (let x = 0; x < field.w; x++, i++) {
       if (!field.active[i]) continue
-      const trust = Math.exp(k * field.cost[i]) * Math.pow(1.3, -Math.min(field.depth[i], 60)) + 1e-12
+      const trust = trusts[i]
       let from = ((field.sy[i] - R) * w + field.sx[i] - R) * 4
       let to = y * vw + x
       for (let dy = 0; dy < SIDE; dy++) {
@@ -343,11 +377,6 @@ function vote(level: Level, field: Field, focus: number, equal: boolean): Votes 
       }
     }
   }
-  for (let i = 0; i < weight.length; i++) {
-    if (!weight[i]) continue
-    for (let c = 0; c < 4; c++) sum[i * 4 + c] /= weight[i]
-  }
-  return { x0: field.x0 - R, y0: field.y0 - R, w: vw, h: vh, rgba: sum }
 }
 
 /** Take each pixel from one match only. Used where blending would need too much memory. */
@@ -500,7 +529,7 @@ function count(flags: Uint8Array): number {
   return n
 }
 
-export function inpaint({ data, mask, width, height, seed = 1, onProgress }: InpaintInput): InpaintResult {
+export function inpaint({ data, mask, width, height, seed = 1, engine = null, onProgress }: InpaintInput): InpaintResult {
   const { img, alpha } = premultiply(data)
   if (!alpha) describeTexture(img, mask, width, height)
   const levels = [makeLevel(img, mask, width, height)]
@@ -530,7 +559,7 @@ export function inpaint({ data, mask, width, height, seed = 1, onProgress }: Inp
     let guide: Float32Array | null = null
     if (field) {
       inherit(current, level, field, random)
-      if (current.count <= REFINE_LIMIT) fillFrom(level, vote(level, current, 1, true))
+      if (current.count <= REFINE_LIMIT) fillFrom(level, vote(level, current, 1, true, engine))
       if (n === levels.length - 2) guide = blendInwards(level)
     } else {
       guide = blendInwards(level)
@@ -546,10 +575,8 @@ export function inpaint({ data, mask, width, height, seed = 1, onProgress }: Inp
     const rounds = full ? (n === levels.length - 1 ? 12 : Math.max(2, Math.min(6, Math.round(SEARCH_BUDGET / current.count)))) : current.count <= REFINE_LIMIT ? 1 : 0
     const reach = full ? Math.max(level.w, level.h) >> 1 : 1
     for (let round = 0; round < rounds; round++) {
-      measure(level, current, guide)
-      search(level, current, false, reach, random, guide)
-      if (full) search(level, current, true, reach, random, guide)
-      votes = vote(level, current, round === rounds - 1 && n === 0 ? FINAL_FOCUS : 1, false)
+      improve(level, current, full, reach, random, guide, engine)
+      votes = vote(level, current, round === rounds - 1 && n === 0 ? FINAL_FOCUS : 1, false, engine)
       fillFrom(level, votes)
       onProgress?.((levels.length - 1 - n + (round + 1) / rounds) / levels.length)
     }

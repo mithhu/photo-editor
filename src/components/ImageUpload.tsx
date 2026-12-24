@@ -2,12 +2,12 @@ import { useRef, type ChangeEvent } from 'react'
 import { MAX_FILE_SIZE } from '../utils/openPhoto'
 
 interface ImageUploadProps {
-  onFile: (file: File) => void
+  onFiles: (files: File[]) => void
   loading: boolean
 }
 
-/** Button to pick a photo. Dropping and pasting work on the whole page (useIncomingPhotos). */
-export function ImageUpload({ onFile, loading }: ImageUploadProps): React.JSX.Element {
+/** Button to pick photos. Dropping and pasting work on the whole page (useIncomingPhotos). */
+export function ImageUpload({ onFiles, loading }: ImageUploadProps): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null)
 
   return (
@@ -19,21 +19,22 @@ export function ImageUpload({ onFile, loading }: ImageUploadProps): React.JSX.El
         ref={inputRef}
         type="file"
         accept="image/*"
+        multiple
         className="sr-only"
-        aria-label="Choose a photo to edit"
+        aria-label="Choose photos to fix"
         disabled={loading}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
-          const file = e.target.files?.[0]
+          const files = Array.from(e.target.files ?? [])
           e.target.value = ''
-          if (file) onFile(file)
+          if (files.length > 0) onFiles(files)
         }}
       />
       <div className="text-zinc-400 text-4xl mb-3" aria-hidden>📷</div>
       <p className="text-zinc-300 text-lg">
-        <span className="pointer-coarse:hidden">Drop, paste or click to open a photo</span>
-        <span className="hidden pointer-coarse:inline">Tap to choose a photo</span>
+        <span className="pointer-coarse:hidden">Drop, paste or click to fix your photos</span>
+        <span className="hidden pointer-coarse:inline">Tap to choose your photos</span>
       </p>
-      <p className="text-zinc-400 text-sm mt-1">PNG, JPG, WebP — max {MAX_FILE_SIZE / (1024 * 1024)} MB</p>
+      <p className="text-zinc-400 text-sm mt-1">One or many, up to {MAX_FILE_SIZE / (1024 * 1024)} MB each. They stay on your device.</p>
     </div>
   )
 }

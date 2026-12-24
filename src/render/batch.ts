@@ -87,8 +87,8 @@ export function fitResize(photo: Size, box: Resize | undefined): Resize {
 }
 
 /** Download name with the right extension. Adds the result to `taken` to avoid repeats. */
-export function batchFileName(original: string, type: string, taken: Set<string>): string {
-  const base = `edited-${original.replace(/\.[^.]+$/, '')}`
+export function batchFileName(original: string, type: string, taken: Set<string>, prefix: string = 'edited'): string {
+  const base = `${prefix}-${original.replace(/\.[^.]+$/, '')}`
   const extension = type === 'image/png' ? 'png' : 'jpg'
   let name = `${base}.${extension}`
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n}).${extension}`
@@ -115,8 +115,8 @@ function isTransparent(canvas: HTMLCanvasElement): boolean {
   return false
 }
 
-export async function encodeBatchImage(canvas: HTMLCanvasElement, format: BatchChoices['format'] = 'auto'): Promise<Blob> {
-  const type = format === 'png' || isTransparent(canvas) ? 'image/png' : 'image/jpeg'
+export async function encodeBatchImage(canvas: HTMLCanvasElement, format: BatchChoices['format'] | 'jpeg' = 'auto'): Promise<Blob> {
+  const type = format === 'png' || (format === 'auto' && isTransparent(canvas)) ? 'image/png' : 'image/jpeg'
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.92))
   if (!blob) throw new Error('Could not save this photo. It may be too large for this device')
   return blob
@@ -125,7 +125,8 @@ export async function encodeBatchImage(canvas: HTMLCanvasElement, format: BatchC
 /** For photos whose full size is too much for the graphics card */
 const SMALLER_SCALE = 0.5
 
-async function renderOrShrink(input: RenderInput): Promise<RenderResult> {
+/** Renders at half size when the full size is too much for the device */
+export async function renderOrShrink(input: RenderInput): Promise<RenderResult> {
   try {
     return await renderImage(input)
   } catch (err) {

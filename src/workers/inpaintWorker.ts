@@ -1,3 +1,4 @@
+import { loadEngine } from '../engine/engine'
 import { packPatch, type PackedPatch } from '../render/removalPatch'
 import { dilate, inpaint, InpaintError, type InpaintProblem } from '../utils/inpaint'
 
@@ -17,7 +18,7 @@ export type InpaintReply =
 
 const reply = (message: InpaintReply, transfer: Transferable[] = []): void => self.postMessage(message, { transfer })
 
-self.onmessage = (event: MessageEvent<InpaintRequest>) => {
+async function run(event: MessageEvent<InpaintRequest>): Promise<void> {
   const { data, mask, width, height, grow } = event.data
   try {
     const result = inpaint({
@@ -25,6 +26,7 @@ self.onmessage = (event: MessageEvent<InpaintRequest>) => {
       mask: dilate(new Uint8Array(mask), width, height, grow),
       width,
       height,
+      engine: await loadEngine(),
       onProgress: (fraction) => reply({ type: 'progress', fraction }),
     })
     const patch = packPatch(result.data, result.changed, width, height)
@@ -34,4 +36,9 @@ self.onmessage = (event: MessageEvent<InpaintRequest>) => {
     if (!(error instanceof InpaintError)) throw error
     reply({ type: 'problem', problem: error.problem })
   }
+}
+
+self.onmessage = (event: MessageEvent<InpaintRequest>) => {
+  // An error inside a promise would not reach the page
+  run(event).catch((error: unknown) => setTimeout(() => { throw error }))
 }

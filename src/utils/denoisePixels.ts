@@ -1,6 +1,9 @@
+/** How many pixels away noise reduction looks */
+export const denoiseRadius = (strength: number): number => (strength < 0.3 ? 1 : strength < 0.7 ? 2 : 3)
+
 /**
  * Fast bilateral-style denoise: averages each pixel with similar neighbours.
- * Works on raw RGBA pixels so it can run in a worker.
+ * Works on raw RGBA pixels so it can run in a worker. engine/src/denoise.rs does the same, faster.
  */
 export function denoisePixels(
   src: Uint8ClampedArray,
@@ -8,13 +11,16 @@ export function denoisePixels(
   height: number,
   /** 0 to 1; how much of the smoothed photo to use */
   strength: number,
-  onRow?: (finished: number) => void,
+  /** Rows to work on. The others are only looked at. */
+  from: number = 0,
+  to: number = height,
 ): Uint8ClampedArray {
-  const out = new Uint8ClampedArray(src)
-  const radius = strength < 0.3 ? 1 : strength < 0.7 ? 2 : 3
+  const out = src.slice(from * width * 4, to * width * 4)
+  const shift = from * width * 4
+  const radius = denoiseRadius(strength)
   const threshold = 20 + strength * 40
 
-  for (let y = 0; y < height; y++) {
+  for (let y = from; y < to; y++) {
     const top = Math.max(0, y - radius), bottom = Math.min(height - 1, y + radius)
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4
@@ -35,11 +41,10 @@ export function denoisePixels(
           total += weight
         }
       }
-      out[i] = src[i] * (1 - strength) + (r / total) * strength
-      out[i + 1] = src[i + 1] * (1 - strength) + (g / total) * strength
-      out[i + 2] = src[i + 2] * (1 - strength) + (b / total) * strength
+      out[i - shift] = src[i] * (1 - strength) + (r / total) * strength
+      out[i + 1 - shift] = src[i + 1] * (1 - strength) + (g / total) * strength
+      out[i + 2 - shift] = src[i + 2] * (1 - strength) + (b / total) * strength
     }
-    onRow?.(y + 1)
   }
   return out
 }

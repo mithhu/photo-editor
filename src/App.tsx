@@ -3,6 +3,7 @@ import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import { INITIAL_EDIT_STATE } from './constants'
 import { useEditHistory } from './hooks/useEditHistory'
+import { useHash } from './hooks/useHash'
 import { useIncomingPhotos } from './hooks/useIncomingPhotos'
 import { useProjectSave } from './hooks/useProjectSave'
 import { matchShortcut, takesTyping, type ShortcutId } from './state/shortcuts'
@@ -45,6 +46,8 @@ const BeforeAfterCard = lazyPart(() => import('./components/BeforeAfterCard').th
 const ExportDialog = lazyPart(() => import('./components/ExportDialog').then((m) => m.ExportDialog))
 const CollageBuilder = lazyPart(() => import('./components/CollageBuilder').then((m) => m.CollageBuilder))
 const BatchProcessor = lazyPart(() => import('./components/BatchProcessor').then((m) => m.BatchProcessor))
+const FixPhotos = lazyPart(() => import('./components/FixPhotos').then((m) => m.FixPhotos))
+const SpeedPage = lazyPart(() => import('./components/SpeedPage').then((m) => m.SpeedPage))
 const OnboardingTour = lazyPart(() => import('./components/OnboardingTour').then((m) => m.OnboardingTour))
 const ShortcutsOverlay = lazyPart(() => import('./components/ShortcutsOverlay').then((m) => m.ShortcutsOverlay))
 const CompareSlider = lazyPart(() => import('./components/CompareSlider').then((m) => m.CompareSlider))
@@ -77,7 +80,9 @@ function newTextOverlay(existing: TextOverlay[]): TextOverlay {
 }
 
 export default function App() {
-  const [mode, setMode] = useState<'editor' | 'collage' | 'batch'>('editor')
+  const [mode, setMode] = useState<'editor' | 'collage' | 'batch' | 'fix'>('editor')
+  const [filesToFix, setFilesToFix] = useState<File[]>([])
+  const showSpeed = useHash() === '#speed'
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [opening, setOpening] = useState<boolean>(false)
   const [openMessage, setOpenMessage] = useState<OpenPhotoMessage | null>(null)
@@ -144,8 +149,11 @@ export default function App() {
 
   useEffect(() => aiJobs.setPhoto(imageSrc), [imageSrc])
 
-  // Saving the photo must also work if the connection drops later
   const hasPhoto = imageSrc !== null
+  // So that the first photo is fixed without waiting for a download
+  useEffect(() => (hasPhoto ? undefined : whenIdle(FixPhotos.preload)), [hasPhoto])
+
+  // Saving the photo must also work if the connection drops later
   useEffect(() => {
     if (!hasPhoto) return
     return whenIdle(() => {
@@ -279,7 +287,16 @@ export default function App() {
   }
 
   const dialogOpen = showShareModal || showBeforeAfter || showExportDialog || showCompare || showShortcutsOverlay || showTour
-  const dragging = useIncomingPhotos(mode === 'editor' && !dialogOpen ? ([file]) => void handleFile(file) : null)
+  const startFixing = (files: File[]): void => {
+    setOpenMessage(null)
+    setFilesToFix(files)
+    setMode('fix')
+  }
+  const takeFiles = (files: File[]): void => {
+    if (imageSrc) void handleFile(files[0])
+    else startFixing(files)
+  }
+  const dragging = useIncomingPhotos(mode === 'editor' && !dialogOpen && !(showSpeed && !imageSrc) ? takeFiles : null)
   const openPhotoStatus = <OpenPhotoStatus dragging={dragging} loading={opening} message={openMessage} onDismiss={() => setOpenMessage(null)} />
 
   const handleNewImage = (): void => {
@@ -347,6 +364,33 @@ export default function App() {
     )
   }
 
+  if (mode === 'fix') {
+    return (
+      <ErrorBoundary onClose={() => setMode('editor')}>
+      <Suspense fallback={<EditorFallback />}>
+        <FixPhotos
+          files={filesToFix}
+          onOpenEditor={(photo) => {
+            openImage(photo.imageSrc, photo.original, photo.edits)
+            setMode('editor')
+          }}
+          onBack={() => setMode('editor')}
+        />
+      </Suspense>
+      </ErrorBoundary>
+    )
+  }
+
+  if (!imageSrc && showSpeed) {
+    return (
+      <ErrorBoundary onClose={() => { window.location.hash = '' }}>
+      <Suspense fallback={<EditorFallback />}>
+        <SpeedPage />
+      </Suspense>
+      </ErrorBoundary>
+    )
+  }
+
   if (!imageSrc) {
     return (
       <main className={`min-h-dvh flex flex-col items-center justify-center px-6 pb-6 pt-[max(1.5rem,env(safe-area-inset-top))] ${saveChecked ? '' : 'invisible'}`}>
@@ -355,10 +399,10 @@ export default function App() {
         <h1 className="text-4xl font-bold tracking-tight mb-1">
           <span className="text-indigo-400">Photos</span><span className="text-zinc-200">AI</span>
         </h1>
-        <p className="text-zinc-500 text-sm mb-8">AI-powered photo editing in your browser</p>
+        <p className="text-zinc-500 text-sm mb-8">Fix dark, grainy and dull photos in one tap</p>
         <SavedProjects projects={savedProjects} onRestore={(id) => void handleRestore(id)} onDiscard={discardSaved} />
         <div className="w-full max-w-md">
-          <ImageUpload onFile={(file) => void handleFile(file)} loading={opening} />
+          <ImageUpload onFiles={startFixing} loading={opening} />
           {installPrompt && (
             <button
               onClick={handleInstall}
@@ -367,9 +411,23 @@ export default function App() {
               Install App for Offline Use
             </button>
           )}
+          <label className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-300 has-[:focus-visible]:outline-offset-2 relative block text-center w-full mt-4 px-4 py-3 bg-zinc-800 border border-zinc-700 hover:border-indigo-500/50 rounded-xl text-zinc-300 hover:text-indigo-400 transition-colors cursor-pointer">
+            Open the Full Editor
+            <input
+              type="file"
+              accept="image/*"
+              className="sr-only"
+              disabled={opening}
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void handleFile(file)
+              }}
+            />
+          </label>
           <button
             onClick={() => setMode('collage')}
-            className="w-full mt-4 px-4 py-3 bg-zinc-800 border border-zinc-700 hover:border-indigo-500/50 rounded-xl text-zinc-300 hover:text-indigo-400 transition-colors"
+            className="w-full mt-2 px-4 py-3 bg-zinc-800 border border-zinc-700 hover:border-indigo-500/50 rounded-xl text-zinc-300 hover:text-indigo-400 transition-colors"
           >
             Create Collage
           </button>
@@ -380,7 +438,10 @@ export default function App() {
             Edit Multiple Photos
           </button>
         </div>
-        <SourceLinks className="mt-8 text-center" />
+        <p className="mt-8 text-xs text-zinc-400">
+          <a href="#speed" className="underline underline-offset-2 hover:text-zinc-200">How fast is it on your device?</a>
+        </p>
+        <SourceLinks className="mt-2 text-center" />
       </main>
     )
   }
