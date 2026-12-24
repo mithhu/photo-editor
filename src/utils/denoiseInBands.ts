@@ -6,6 +6,9 @@ import { denoiseRadius } from './denoisePixels'
 const MAX_WORKERS = 4
 const MIN_ROWS = 256
 
+/** Workers for a big photo on this device */
+export const workerCount = (): number => Math.min(MAX_WORKERS, navigator.hardwareConcurrency || 2)
+
 export interface Band {
   /** Rows to change */
   from: number
@@ -34,7 +37,7 @@ export async function denoiseInBands(image: ImageData, strength: number, { signa
   signal?.throwIfAborted()
   const { width, height } = image
   const result = new ImageData(width, height)
-  const bands = planBands(height, denoiseRadius(strength), Math.min(MAX_WORKERS, navigator.hardwareConcurrency || 2))
+  const bands = planBands(height, denoiseRadius(strength), workerCount())
   const workers: Worker[] = []
   let rows = 0
   let cancel = (): void => undefined

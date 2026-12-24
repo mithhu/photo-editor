@@ -19,6 +19,10 @@ Part of this app
   Changed: code that was generated at run time is replaced by an ordinary
   function (scripts/without-eval.js in this project's source).
 
+* Parts of the Rust standard library (assets/photosai-*.wasm)
+  Copyright The Rust Project Contributors. MIT License, below.
+  https://github.com/rust-lang/rust
+
 * TensorFlow.js and COCO-SSD
   Copyright Google LLC. Apache License 2.0, below.
   https://github.com/tensorflow/tfjs

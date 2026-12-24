@@ -1,5 +1,5 @@
-import { closeMobileTool, expect, exportPhoto, openMobileTool, openPhoto, pointOnPreview, previewPicture, slider, test, undoButton } from './app'
-import { testPhoto } from './photos'
+import { closeMobileTool, expect, fixPhotos, exportPhoto, openMobileTool, openPhoto, pointOnPreview, previewPicture, slider, test, undoButton } from './app'
+import { darkPhoto, testPhoto } from './photos'
 import { brightness, expectSameLook } from './pictures'
 
 const TOOLS = [
@@ -50,4 +50,15 @@ test('a tap with the heal tool picks the source and nothing else', async ({ page
   // The browser may send mouse events for the same tap a little later
   await page.waitForTimeout(500)
   await expect(undoButton(page)).toBeDisabled()
+})
+
+test('fixing a photo fits on a phone, and the line between before and after follows a finger', async ({ page }) => {
+  await fixPhotos(page, [darkPhoto(), darkPhoto()])
+  for (const name of [/^save$/i, /more tools/i, 'Noise']) await expect(page.getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+  const photo = page.getByAltText('Edited')
+  await expect(photo).toBeInViewport({ ratio: 1 })
+  const box = (await photo.boundingBox())!
+  await page.touchscreen.tap(box.x + box.width * 0.2, box.y + box.height / 2)
+  await expect.poll(async () => Number(await page.getByRole('slider').inputValue())).toBeLessThan(30)
 })

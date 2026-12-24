@@ -88,3 +88,24 @@ export function largePhoto(): PhotoFile {
   }
   return { name: 'large.png', mimeType: 'image/png', buffer: encodePng(width, height, 3, rows) }
 }
+
+/** 900 × 600 with every brightness, much colour and no grain: nothing to fix */
+export function scenePhoto(): PhotoFile {
+  return makePhoto('scene.png', 900, 600, (x, y) => {
+    if (x < 60) return DARK
+    if (x > 780) return [238, 236, 230, 255]
+    const v = 45 + (x / 900) * 180
+    return y < 300 ? [Math.min(255, v + 40), v * 0.8, v * 0.35, 255] : [v * 0.4, v * 0.9, Math.min(255, v + 40), 255]
+  })
+}
+
+/** 900 × 600, badly underexposed, with the grain of a phone at night */
+export function darkPhoto(): PhotoFile {
+  let a = 1
+  const next = (): number => (a = (Math.imul(a, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff
+  return makePhoto('dark.png', 900, 600, (x, y) => {
+    const v = 12 + (x / 900) * 55 + (y < 300 ? 10 : 0)
+    const speck = (): number => (next() - 0.5) * 30
+    return [v + 10 + speck(), v + speck(), v - 6 + speck(), 255].map((c) => Math.max(0, Math.min(255, Math.round(c)))) as unknown as Rgba
+  })
+}

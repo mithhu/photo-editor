@@ -78,7 +78,7 @@ const developmentPolicy = contentSecurityPolicy
   .replace('connect-src', 'connect-src ws:')
 
 export default defineConfig({
-  plugins: [react(), hostedFiles(), backgroundRemovalWithoutEval(), offlineFiles({ onUse: /tensorflow|upscaler|background-removal|ort\.|\.wasm$/, models: MODEL_FOLDERS })],
+  plugins: [react(), hostedFiles(), backgroundRemovalWithoutEval(), offlineFiles({ onUse: /tensorflow|upscaler|background-removal|ort\.|^(?!assets\/photosai-).*\.wasm$/, models: MODEL_FOLDERS })],
   define: {
     'import.meta.env.VITE_FACE_MESH_DIR': JSON.stringify(FACE_MESH_DIR),
     'import.meta.env.VITE_BACKGROUND_REMOVAL_DIR': JSON.stringify(BACKGROUND_REMOVAL_DIR),

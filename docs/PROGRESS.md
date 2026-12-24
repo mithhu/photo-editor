@@ -182,3 +182,11 @@
 - [x] Autosave to IndexedDB, with a visible message when saving fails
 - [x] ESLint covers TypeScript; builds fail on type errors
 - [x] Unit tests (Vitest), pre-commit checks and GitHub Actions
+
+### Fix My Photo and Rust Engine (v2.2)
+- [x] Fix my photo — drop one or many photos; light, colour and noise corrected without settings, each can be switched off
+- [x] Noise detector that tells grain from texture (`src/utils/noiseLevel.ts`)
+- [x] Rust engine (`engine/`) for noise reduction, object removal and LUTs, with TypeScript versions for older browsers
+- [x] Noise reduction in up to four workers at once
+- [x] Speed page (`#speed`) that times both versions on the visitor's device
+- [x] `pnpm check:speed` and a CI job that compiles the Rust code

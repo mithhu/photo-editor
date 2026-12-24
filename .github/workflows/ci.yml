@@ -32,6 +32,27 @@ jobs:
       - run: pnpm build
       - run: pnpm check:size
 
+  # Compiles the Rust code afresh, so the tests also cover a change whose compiled file is wrong
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      # The committed file is what visitors get
+      - run: pnpm check:speed
+      - run: pnpm build:engine
+      - run: pnpm test src/engine
+      - run: pnpm check:speed
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -1,4 +1,4 @@
-import { test as base, expect, type Locator, type Page } from '@playwright/test'
+import { test as base, expect, type Download, type Locator, type Page } from '@playwright/test'
 import type { PhotoFile } from './photos'
 import { decode, decodeDownload, type Picture } from './pictures'
 
@@ -70,7 +70,7 @@ export async function openPhoto(page: Page, photo: PhotoFile): Promise<void> {
 }
 
 export async function choosePhoto(page: Page, photo: PhotoFile): Promise<void> {
-  await page.locator('input[type=file]').first().setInputFiles(photo)
+  await page.getByLabel(/full editor/i).setInputFiles(photo)
   // The first photo also loads the editor, which is slow on a busy machine
   await expect(preview(page)).toBeVisible({ timeout: 25_000 })
 }
@@ -218,4 +218,25 @@ export async function holdBack(page: Page, script: string): Promise<() => void> 
     await route.continue()
   })
   return release
+}
+
+/** Shows "Fix my photo" with these photos, once all are done. Selects the first one. */
+export async function fixPhotos(page: Page, photos: PhotoFile[]): Promise<void> {
+  await page.goto('/')
+  await page.getByLabel(/choose photos to fix/i).setInputFiles(photos)
+  if (photos.length > 1) await page.getByRole('list', { name: /your photos/i }).getByRole('button').first().click()
+  await expect(page.getByRole('button', { name: /^save$/i })).toBeEnabled({ timeout: 25_000 })
+}
+
+export const fixButton = (page: Page, name: string): Locator => page.getByRole('group', { name: /what to fix/i }).getByRole('button', { name })
+export const editorButton = (page: Page): Locator => page.getByRole('button', { name: /more tools/i })
+
+export async function saveFixed(page: Page, button: RegExp, count = 1): Promise<{ name: string; picture: Picture }[]> {
+  const downloads: Download[] = []
+  const collect = (download: Download): void => { downloads.push(download) }
+  page.on('download', collect)
+  await page.getByRole('button', { name: button }).click({ timeout: 25_000 })
+  await expect.poll(() => downloads.length).toBe(count)
+  page.off('download', collect)
+  return Promise.all(downloads.map(async (d) => ({ name: d.suggestedFilename(), picture: await decodeDownload(page, d) })))
 }

@@ -90,3 +90,10 @@ export function centreShapeSize({ width, height, data }: Picture): { width: numb
   while (bottom < height - 1 && isWhite(cx, bottom + 1)) bottom++
   return { width: right - left + 1, height: bottom - top + 1 }
 }
+
+/** Average difference between neighbouring pixels */
+export function grain({ width, height, data }: Picture): number {
+  let sum = 0
+  for (let y = 0; y < height; y++) for (let x = 1; x < width; x++) sum += Math.abs(data[(y * width + x) * 4 + 1] - data[(y * width + x - 1) * 4 + 1])
+  return sum / ((width - 1) * height)
+}

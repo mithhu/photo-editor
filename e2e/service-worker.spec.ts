@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import { test as base, choosePhoto, expect, expectSaved, exportPhoto, openExport, preview, removeBackground, restoreButton, restoreProject, slider, updateButton } from './app'
 import { Host } from './deploys'
-import { BLUE, plainPhoto, RED } from './photos'
+import { darkPhoto, BLUE, plainPhoto, RED } from './photos'
 import { colorAt } from './pictures'
 
 interface Fixtures {
@@ -48,6 +48,13 @@ test('after one visit, the app opens, edits and exports without a connection', a
   await goOffline(context, host)
 
   await page.goto(url)
+  const warnings: string[] = []
+  page.on('console', (message) => { if (message.text().startsWith('[Engine]')) warnings.push(message.text()) })
+  await page.getByLabel(/choose photos to fix/i).setInputFiles(darkPhoto())
+  await expect(page.getByRole('button', { name: /^save$/i })).toBeEnabled({ timeout: 25_000 })
+  expect(warnings, 'the Rust engine is there too').toEqual([])
+  await page.getByRole('button', { name: /back/i }).click()
+
   await choosePhoto(page, plainPhoto('red.png', 300, 200, RED))
   await slider(page, 'Brightness').fill('1.3')
   const file = await exportPhoto(page)

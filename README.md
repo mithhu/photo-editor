@@ -1,11 +1,12 @@
 # PhotosAI
 
-A photo editor that runs in your browser. Built with React 19, TypeScript and Vite.
+Fixes dark, grainy and dull photos in one tap, on your own device. A full photo editor is one more tap away. Built with React 19, TypeScript, Rust (WebAssembly) and Vite.
 
-**Live:** [photosai.vercel.app](https://photosai.vercel.app)
+**Live:** [photosai.vercel.app](https://photosai.vercel.app) · **Speed test on your device:** [photosai.vercel.app/#speed](https://photosai.vercel.app/#speed) · **How it was made fast:** [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
 
 ## Features
 
+- **Fix my photo** — one photo or many: light, colour and noise are corrected by themselves, and good photos are left alone. Compare before and after, save, or go on in the editor
 - **Adjust** — brightness, contrast, exposure, highlights, shadows, warmth, tint, vibrance, clarity, dehaze, vignette, white balance presets, histogram, one-click auto-enhance
 - **Crop and transform** — fixed ratios or free crop with handles, rotate, flip, perspective, resize
 - **Colour** — curves, HSL, colour wheels, split tone, channel mixer, gradient map, `.cube` LUT import
@@ -48,6 +49,8 @@ pnpm dev          # http://localhost:5173
 | `pnpm test` | Unit tests (Vitest) |
 | `pnpm test:e2e` | Browser tests (Playwright) on a fresh production build |
 | `pnpm build` | Type check, then production build in `dist/` |
+| `pnpm build:engine` | Compile the Rust code in `engine/`. Needs `rustup target add wasm32-unknown-unknown` once |
+| `pnpm check:speed` | Fails if the Rust code loses its lead over the TypeScript version |
 | `pnpm check:size` | After a build: fails if the JavaScript loaded at startup is over budget |
 | `pnpm preview` | Serve the production build |
 
@@ -60,6 +63,8 @@ Lint, type check and unit tests run before each commit. GitHub Actions runs them
 | File | Purpose |
 |------|---------|
 | `CLAUDE.md` | Architecture overview |
+| `docs/PERFORMANCE.md` | What was slow, how it was measured and what was done |
+| `docs/RUST_GUIDE.md` | The Rust code explained step by step |
 | `docs/ROADMAP.md` | Plans and priorities |
 | `docs/PROGRESS.md` | What's built (update when adding features) |
 | `docs/CODE_STYLE.md` | Coding conventions |

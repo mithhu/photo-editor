@@ -24,7 +24,7 @@ const GENTLE = 0.4
 const VISIBLE_NOISE = 1.4
 
 /** Brightness changes below this, out of 1, are hard to see */
-const VISIBLE_CHANGE = 0.03
+const VISIBLE_CHANGE = 0.045
 
 const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v))
 
