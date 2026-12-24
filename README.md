@@ -64,3 +64,7 @@ Lint, type check and unit tests run before each commit. GitHub Actions runs them
 | `docs/PROGRESS.md` | What's built (update when adding features) |
 | `docs/CODE_STYLE.md` | Coding conventions |
 | `docs/OPEN_SOURCE_REFS.md` | Open source projects to learn from |
+
+## Third-party licences
+
+[`public/THIRD-PARTY-NOTICES.txt`](public/THIRD-PARTY-NOTICES.txt) lists the libraries and models the app uses. `@imgly/background-removal` is licensed under the AGPL-3.0.

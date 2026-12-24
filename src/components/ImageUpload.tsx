@@ -29,7 +29,10 @@ export function ImageUpload({ onFile, loading }: ImageUploadProps): React.JSX.El
         }}
       />
       <div className="text-zinc-400 text-4xl mb-3" aria-hidden>📷</div>
-      <p className="text-zinc-300 text-lg">Drop, paste or click to open a photo</p>
+      <p className="text-zinc-300 text-lg">
+        <span className="pointer-coarse:hidden">Drop, paste or click to open a photo</span>
+        <span className="hidden pointer-coarse:inline">Tap to choose a photo</span>
+      </p>
       <p className="text-zinc-400 text-sm mt-1">PNG, JPG, WebP — max {MAX_FILE_SIZE / (1024 * 1024)} MB</p>
     </div>
   )

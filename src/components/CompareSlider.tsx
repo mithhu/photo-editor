@@ -13,7 +13,7 @@ interface CompareSliderProps {
 
 export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: CompareSliderProps) {
   const [position, setPosition] = useState<number>(50)
-  const [images, setImages] = useState<{ edited: string; original: string } | null>(null)
+  const [images, setImages] = useState<{ edited: string; original: string; width: string } | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const isDragging = useRef<boolean>(false)
@@ -26,8 +26,10 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
     const canvas = canvasRef.current
     if (canvas) {
       const edited = previewAtUsualSize(canvas).toDataURL('image/png')
+      // As large as in the editor, which enlarges small photos
+      const width = `min(${canvas.offsetWidth}px, 90vw, ${(75 * canvas.offsetWidth) / canvas.offsetHeight}vh)`
       getOriginal().then(
-        (original) => { if (!stale) setImages({ edited, original: original.toDataURL('image/png') }) },
+        (original) => { if (!stale) setImages({ edited, original: original.toDataURL('image/png'), width }) },
         () => { if (!stale) onClose() },
       )
     }
@@ -97,7 +99,8 @@ export function CompareSlider({ canvasRef, getOriginal, visible, onClose }: Comp
           src={images.edited}
           alt="Edited"
           draggable={false}
-          className="block max-h-[70vh] max-w-[90vw] lg:max-h-[80vh] lg:max-w-[70vw]"
+          className="block h-auto max-w-none"
+          style={{ width: images.width }}
         />
 
         <img
