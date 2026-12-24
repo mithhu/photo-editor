@@ -19,6 +19,7 @@ import { announce } from './utils/announce'
 import { spotForNewText } from './data/newText'
 import { lazyPart, whenIdle } from './utils/lazyPart'
 import { ImageUpload } from './components/ImageUpload'
+import { SourceLinks } from './components/SourceLinks'
 import { EditorHeader } from './components/EditorHeader'
 import { OpenPhotoStatus, type OpenPhotoMessage } from './components/OpenPhotoStatus'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -379,6 +380,7 @@ export default function App() {
             Edit Multiple Photos
           </button>
         </div>
+        <SourceLinks className="mt-8 text-center" />
       </main>
     )
   }

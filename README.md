@@ -65,6 +65,14 @@ Lint, type check and unit tests run before each commit. GitHub Actions runs them
 | `docs/CODE_STYLE.md` | Coding conventions |
 | `docs/OPEN_SOURCE_REFS.md` | Open source projects to learn from |
 
+## Licence
+
+Copyright (C) 2026 Mahamudul Hasan Mithhu
+
+PhotosAI is free software under the [GNU Affero General Public License, version 3](LICENSE). You may use, change and share it. If you share a changed version, or let people use one over a network, you must offer them its source code under the same licence. It comes without any warranty.
+
+The app links to this repository from its start page. Whatever is live must also be here, so push every change you deploy.
+
 ## Third-party licences
 
 [`public/THIRD-PARTY-NOTICES.txt`](public/THIRD-PARTY-NOTICES.txt) lists the libraries and models the app uses. `@imgly/background-removal` is licensed under the AGPL-3.0.

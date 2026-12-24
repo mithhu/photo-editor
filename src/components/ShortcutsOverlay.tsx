@@ -1,3 +1,4 @@
+import { SourceLinks } from './SourceLinks'
 import React from 'react'
 import { shortcutGroups } from '../state/shortcuts'
 import { Dialog, DialogHeader } from './Dialog'
@@ -55,6 +56,7 @@ export function ShortcutsOverlay({ visible, onClose }: ShortcutsOverlayProps) {
 
       <div className="px-5 py-3 bg-zinc-800/40 border-t border-zinc-800 text-xs text-zinc-500">
         Press <KeyBadge>Escape</KeyBadge> or click outside to close
+        <SourceLinks className="mt-3" />
       </div>
     </Dialog>
   )
