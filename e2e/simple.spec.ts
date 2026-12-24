@@ -1,4 +1,4 @@
-import { allToolsButton, expect, exportPhoto, openSimply, previewPicture, showAllTools, slider, test, undoButton } from './app'
+import { allToolsButton, expect, exportPhoto, openSimply, preview, previewPicture, showAllTools, slider, test, undoButton } from './app'
 import { plainPhoto, type Rgba } from './photos'
 import { colorAt, colorDistance } from './pictures'
 
@@ -36,4 +36,22 @@ test('simple edits carry over to all tools and back', async ({ page }) => {
   await expect(allToolsButton(page)).toBeVisible()
   await page.getByRole('button', { name: 'Adjust', exact: true }).click()
   await expect(slider(page, 'Contrast')).toHaveValue('40')
+})
+
+test('the photo stays on screen while the other tools download', async ({ page }) => {
+  let download = (): void => undefined
+  const waiting = new Promise<void>((resolve) => { download = resolve })
+  await page.route('**/EditorSidebar-*.js', async (route) => {
+    await waiting
+    await route.continue()
+  })
+  await page.goto('/')
+  await openSimply(page, plainPhoto('skin.png', 300, 200, SKIN))
+  const box = await preview(page).boundingBox()
+  await allToolsButton(page).click()
+  await expect(allToolsButton(page)).toBeHidden()
+  await expect(preview(page)).toBeVisible()
+  expect(await preview(page).boundingBox()).toEqual(box)
+  download()
+  await expect(slider(page, 'Brightness')).toBeVisible()
 })

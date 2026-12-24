@@ -171,6 +171,8 @@ export default function App() {
     return whenIdle(() => {
       // Safari never downloads a part again once it has failed, until the page is reloaded
       if (!navigator.onLine) return
+      EditorSidebar.preload()
+      MobileBottomTray.preload()
       ExportDialog.preload()
       ShareModal.preload()
     })
@@ -536,7 +538,31 @@ export default function App() {
 
           {/* Desktop sidebar */}
           <div className="hidden lg:flex flex-shrink-0 min-h-0 max-h-full">
-            {allTools ? <EditorSidebar
+            {/* The photo stays while the tools load, and keeps its size: text on it is measured in preview pixels */}
+            <Suspense fallback={<div className="w-80" />}>
+              {allTools ? <EditorSidebar
+                editState={editState}
+                applyChange={applyChange}
+                applySliderChange={applySliderChange}
+                applyNestedSliderChange={applyNestedSliderChange}
+                beautyProcessing={beautyProcessing}
+                faceKeypoints={faceKeypoints}
+                onAddText={addTextOverlay}
+                historyIndex={historyIndex}
+                historyLength={historyLength}
+                imageSrc={imageSrc}
+                onImageReplace={replaceImage}
+                canvasRef={canvasRef}
+                getUnedited={getUnedited}
+                onApplyChange={applyChange}
+                onEditSelection={editSelection}
+              /> : <SimpleTools {...simpleTools} />}
+            </Suspense>
+          </div>
+
+          {/* Mobile bottom tray */}
+          <Suspense fallback={null}>
+            {allTools ? <MobileBottomTray
               editState={editState}
               applyChange={applyChange}
               applySliderChange={applySliderChange}
@@ -544,33 +570,14 @@ export default function App() {
               beautyProcessing={beautyProcessing}
               faceKeypoints={faceKeypoints}
               onAddText={addTextOverlay}
-              historyIndex={historyIndex}
-              historyLength={historyLength}
               imageSrc={imageSrc}
               onImageReplace={replaceImage}
               canvasRef={canvasRef}
               getUnedited={getUnedited}
               onApplyChange={applyChange}
               onEditSelection={editSelection}
-            /> : <SimpleTools {...simpleTools} />}
-          </div>
-
-          {/* Mobile bottom tray */}
-          {allTools ? <MobileBottomTray
-            editState={editState}
-            applyChange={applyChange}
-            applySliderChange={applySliderChange}
-            applyNestedSliderChange={applyNestedSliderChange}
-            beautyProcessing={beautyProcessing}
-            faceKeypoints={faceKeypoints}
-            onAddText={addTextOverlay}
-            imageSrc={imageSrc}
-            onImageReplace={replaceImage}
-            canvasRef={canvasRef}
-            getUnedited={getUnedited}
-            onApplyChange={applyChange}
-            onEditSelection={editSelection}
-          /> : <SimpleTools {...simpleTools} compact />}
+            /> : <SimpleTools {...simpleTools} compact />}
+          </Suspense>
         </Suspense>
       </div>
 

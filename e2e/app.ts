@@ -28,7 +28,8 @@ export const test = base.extend<Fixtures>({
       if (message.type() !== 'error' || MODEL_BLOCKED.test(message.text())) return
       if (!isBlockedRequest(message.text(), message.location().url)) problems.push(`Console error: ${message.text()}`)
     })
-    await context.route((url) => url.hostname !== 'localhost', (route) => route.abort())
+    // Only other sites: Safari's engine also asks about blob: addresses, which hold the photo and have no host name
+    await context.route((url) => /^(https?|wss?):$/.test(url.protocol) && url.hostname !== 'localhost', (route) => route.abort())
     // Vercel adds these scripts when it hosts the app
     await context.route('**/_vercel/**', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }))
     await use(problems)
@@ -79,6 +80,8 @@ export async function openSimply(page: Page, photo: PhotoFile): Promise<void> {
   await page.getByLabel(/filters, light and crop/i).setInputFiles(photo)
   // The first photo also loads the editor, which is slow on a busy machine
   await expect(preview(page)).toBeVisible({ timeout: 25_000 })
+  // Set when the photo is drawn; until then the canvas is empty and has another size
+  await expect(preview(page)).toHaveAttribute('data-enlarged')
 }
 
 export const allToolsButton = (page: Page): Locator => page.getByRole('button', { name: /^more tools$/i })
@@ -96,10 +99,12 @@ export async function restoreProject(page: Page): Promise<void> {
 
 /** What the person sees, once it has stopped changing */
 export async function previewPicture(page: Page): Promise<Picture> {
-  let last = await preview(page).screenshot()
+  // Chromium doesn't smooth the rounded corners the same way every time, and the pictures have to be identical
+  const take = (): Promise<Buffer> => preview(page).screenshot({ style: 'canvas.shadow-2xl { border-radius: 0 !important }' })
+  let last = await take()
   await expect(async () => {
     await page.waitForTimeout(100)
-    const next = await preview(page).screenshot()
+    const next = await take()
     const same = next.equals(last)
     last = next
     expect(same, 'the preview keeps changing').toBe(true)
