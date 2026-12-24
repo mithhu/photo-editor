@@ -20,6 +20,7 @@ function newTab(indexedDB: () => IDBFactory = () => factory): Tab {
   const tab = ++tabs
   const localStorage = {
     getItem: (key: string) => legacy.get(key) ?? null,
+    setItem: (key: string, value: string) => { legacy.set(key, value) },
     removeItem: (key: string) => { legacy.delete(key) },
   } as Storage
   const store = createProjectStore({
@@ -157,6 +158,35 @@ describe('project store', () => {
     expect(await openAll()).toEqual(['a'])
     await second.discard(id)
     expect(await openAll()).toEqual([])
+  })
+
+  /** A tab whose page closes before the browser gets to its next storage request */
+  function interruptedTab(): Tab & { interrupt: () => void } {
+    let interrupted = false
+    const never = { open: () => ({}) } as unknown as IDBFactory
+    const tab = newTab(() => (interrupted ? never : factory))
+    return { ...tab, interrupt: () => { interrupted = true } }
+  }
+
+  it('finishes a discard that was cut short by closing the page', async () => {
+    await saveAndClose(work('a'))
+    await saveAndClose(work('b'))
+    const tab = interruptedTab()
+    const [{ id }] = await tab.list()
+    tab.interrupt()
+    void tab.discard(id)
+    tab.close()
+    expect(await openAll()).toEqual(['a'])
+    expect(legacy.size).toBe(0)
+  })
+
+  it('finishes a clear that failed the first time', async () => {
+    const tab = newTab()
+    await tab.save(work('a'))
+    vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementationOnce(() => { throw new Error('interrupted') })
+    await expect(tab.clear()).rejects.toThrow('interrupted')
+    expect(await openAll()).toEqual([])
+    expect(legacy.size).toBe(0)
   })
 
   it('stays cleared when a save was still running, and leaves other projects alone', async () => {

@@ -6,6 +6,8 @@ import { browserLocks, type TabLocks } from './tabLocks'
 
 const DB_NAME = 'photosai-projects'
 const STORES = ['projects', 'edits', 'photos'] as const
+/** Ids of projects whose deletion has not finished yet */
+const DISCARDED_KEY = 'photosai-discarded'
 
 /** Projects kept for people who closed the page. The oldest go first. */
 export const MAX_SAVED_PROJECTS = 5
@@ -190,6 +192,37 @@ export function createProjectStore(sources: ProjectStoreSources = browserSources
     }
   }
 
+  const readDiscarded = (): string[] => {
+    try {
+      const ids: unknown = JSON.parse(sources.localStorage().getItem(DISCARDED_KEY) ?? '[]')
+      return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []
+    } catch {
+      return []
+    }
+  }
+
+  const writeDiscarded = (ids: string[]): void => {
+    try {
+      if (ids.length > 0) sources.localStorage().setItem(DISCARDED_KEY, JSON.stringify(ids))
+      else sources.localStorage().removeItem(DISCARDED_KEY)
+    } catch { /* Then a deletion that is cut short is not finished later */ }
+  }
+
+  /** Noted at once, because closing the page can cut the deletion itself short. `list` then finishes it. */
+  const noteDiscarded = (id: string): void => writeDiscarded([...readDiscarded().filter((other) => other !== id), id])
+
+  const forgetDiscarded = (id: string): void => {
+    const ids = readDiscarded()
+    if (ids.includes(id)) writeDiscarded(ids.filter((other) => other !== id))
+  }
+
+  const discard = async (id: string): Promise<void> => {
+    const old = (await readOldProjects(sources)).find((o) => o.id === id)
+    if (old) await removeOldProjects(sources, old.source)
+    await removeClosed(id)
+    forgetDiscarded(id)
+  }
+
   /** Bring over what earlier versions of the app saved. Returns what could not be moved; it stays where it is. */
   const moveOldProjects = async (): Promise<OldProject[]> => {
     const failed: OldProject[] = []
@@ -208,6 +241,8 @@ export function createProjectStore(sources: ProjectStoreSources = browserSources
   }
 
   const list = async (): Promise<SavedProject[]> => {
+    // One that can't be deleted must not hide the others
+    for (const id of readDiscarded()) await discard(id).catch(() => undefined)
     const unmovable = (await moveOldProjects()).map(({ id, savedAt, project }): SavedProject =>
       ({ id, savedAt, edited: isEdited(project), size: project.imageSrc.length, thumbnail: null }))
     try {
@@ -240,6 +275,7 @@ export function createProjectStore(sources: ProjectStoreSources = browserSources
         return () => requests.map((request): unknown => request.result)
       }) as [SavedProject | undefined, Partial<EditState> | undefined, SavedPhotos | undefined]
       if (about && photos) {
+        forgetDiscarded(id)
         mine?.release()
         // Just opened in another tab: continue with a copy, so the two don't overwrite each other
         mine = release ? { id, release, thumbnail: about.thumbnail } : await startProject()
@@ -273,23 +309,26 @@ export function createProjectStore(sources: ProjectStoreSources = browserSources
     list: () => enqueue(list),
     open: (id) => enqueue(() => open(id)),
     save: (project, thumbnail = null) => enqueue(() => save(project, thumbnail)),
-    discard: (id) => enqueue(async () => {
-      const old = (await readOldProjects(sources)).find((o) => o.id === id)
-      if (old) await removeOldProjects(sources, old.source)
-      await removeClosed(id)
-    }),
-    clear: () => enqueue(async () => {
-      if (unmoved) await removeOldProjects(sources, unmoved.source)
-      unmoved = null
-      if (!mine) return
-      const { id, release } = mine
-      mine = null
-      written = null
-      try {
-        await remove(id)
-      } finally {
-        release()
-      }
-    }),
+    discard: (id) => {
+      noteDiscarded(id)
+      return enqueue(() => discard(id))
+    },
+    clear: () => {
+      if (mine) noteDiscarded(mine.id)
+      return enqueue(async () => {
+        if (unmoved) await removeOldProjects(sources, unmoved.source)
+        unmoved = null
+        if (!mine) return
+        const { id, release } = mine
+        mine = null
+        written = null
+        try {
+          await remove(id)
+          forgetDiscarded(id)
+        } finally {
+          release()
+        }
+      })
+    },
   }
 }
