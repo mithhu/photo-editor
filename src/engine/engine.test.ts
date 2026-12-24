@@ -72,5 +72,6 @@ describe('the Rust engine', () => {
       expect(largestDifference(slow.data, fast.data), name).toBe(0)
       expect(fast.changed).toEqual(slow.changed)
     }
-  })
+    // The slow half takes over 5 seconds on GitHub's machines
+  }, 30_000)
 })

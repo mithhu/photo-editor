@@ -45,20 +45,20 @@ export interface RenderResult {
 export const BASE_EDIT_KEYS = [
   'rotation', 'flipH', 'flipV', 'cropRatio', 'customCrop', 'perspective',
   'brightness', 'contrast', 'saturation', 'exposure', 'highlights', 'shadows', 'warmth', 'tint',
-  'vibrance', 'clarity', 'dehaze', 'vignette', 'preset', 'hsl', 'curves', 'colorGrade', 'splitTone',
+  'vibrance', 'clarity', 'dehaze', 'vignette', 'preset', 'filterStrength', 'hsl', 'curves', 'colorGrade', 'splitTone',
   'filmEmulation', 'filmIntensity', 'filmGrain', 'tiltShift', 'grain', 'selectiveColor', 'lut', 'gradientMap',
   'chromaticAberration', 'sharpen', 'glitch', 'oilPaint', 'posterize', 'solarize', 'emboss', 'channelMixer',
 ] as const satisfies readonly (keyof EditState)[]
 
 const anyNonZero = (o: object | null | undefined): boolean => !!o && Object.values(o).some((v) => v !== 0)
 
-function hasColorWork(e: EditState, filterOps: unknown[]): boolean {
+function hasColorWork(e: EditState, hasFilter: boolean): boolean {
   const m = e.channelMixer
   const mixerChanged = !!m && ([['red', 'r'], ['green', 'g'], ['blue', 'b']] as const).some(([row, own]) =>
     (['r', 'g', 'b'] as const).some((c) => m[row][c] !== (c === own ? 100 : 0)))
   const curvesChanged = !!e.curves && Object.values(e.curves).some((pts) =>
     pts.length > 2 || (pts.length === 2 && (pts[0][0] !== 0 || pts[0][1] !== 0 || pts[1][0] !== 1 || pts[1][1] !== 1)))
-  return filterOps.length > 0
+  return hasFilter
     || e.brightness !== 1 || e.contrast !== 1 || e.saturation !== 1
     || e.exposure !== 1 || e.highlights !== 1 || e.shadows !== 1
     || e.warmth !== 0 || e.tint !== 0 || e.vibrance !== 0 || e.clarity !== 0 || e.dehaze !== 0
@@ -119,8 +119,8 @@ export function renderBase(
   }
   drawPhoto()
 
-  const filterOps = edits.preset === 'none' ? [] : FILTER_PRESETS.find((p) => p.id === edits.preset)?.ops ?? []
-  if (!hasColorWork(edits, filterOps)) return
+  const filter = edits.filterStrength > 0 ? FILTER_PRESETS.find((p) => p.id === edits.preset) : undefined
+  if (!hasColorWork(edits, !!filter && (filter.ops.length > 0 || !!filter.look))) return
 
   const params: WebGLRenderParams = {
     tone: toneFromSliders(edits),
@@ -132,7 +132,9 @@ export function renderBase(
     vibrance: edits.vibrance,
     clarity: edits.clarity,
     dehaze: edits.dehaze,
-    filterOps,
+    filterOps: filter?.ops,
+    look: filter?.look,
+    filterStrength: edits.filterStrength,
     hsl: edits.hsl,
     curves: edits.curves,
     colorGrade: edits.colorGrade,

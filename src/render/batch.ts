@@ -54,7 +54,7 @@ export function editsForPhoto(edits: EditState, choices: BatchChoices, measure: 
   return {
     ...edits,
     ...(choices.enhance ? enhanceTone(measure()) : {}),
-    ...(choices.preset !== 'none' ? { preset: choices.preset } : {}),
+    ...(choices.preset !== 'none' ? { preset: choices.preset, filterStrength: 1 } : {}),
   }
 }
 

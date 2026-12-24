@@ -51,6 +51,7 @@ All editing parameters live in a single `EditState` object (70+ fields, defined 
 | `strokes.ts`, `textLayout.ts`, `fonts.ts` | Brush strokes, text and font fallbacks |
 | `previewSharpness.ts`, `touchedParts.ts` | Sharper preview when zoomed in; only retouched parts are redrawn from the copy |
 | `batch.ts` | Which edits carry over to other photos |
+| `looks.ts` | Filters stored as a colour table (Vivid). Measured from Apple Photos: `docs/VIVID.md` |
 | `changeMask.ts` | Keeps face effects from softening the rest of the photo |
 | `pixelWorkerClient.ts` | Oil paint, glitch and LUT, run in `src/workers/pixelWorker.ts` |
 
@@ -78,7 +79,7 @@ The start page opens photos in `FixPhotos.tsx` (`useFixPhotos.ts` works through 
 
 ### ML / AI Integration
 
-- **Faces**: MediaPipe Face Mesh, served from our own site (`src/utils/faceMesh.ts`, `getFaces()`). `App.tsx` passes `faceKeypoints` down: `[]` means no face, `null` means not known yet. Sizes in face effects must scale with `EffectScale.unit`.
+- **Faces**: MediaPipe Face Mesh, served from our own site (`src/utils/faceMesh.ts`, `getFaces()`). `App.tsx` passes `faceKeypoints` down: `[]` means no face, `null` means not known yet. Detection blocks the page, so it starts only after `EditorCanvas` reports `onShown`. Sizes in face effects must scale with `EffectScale.unit`.
 - **Smart crop**: `@tensorflow-models/coco-ssd` (`src/utils/smartCrop.ts`), with faces as fallback. Portrait crop uses the faces.
 - **Background removal**: `@imgly/background-removal` (AGPL-3.0). Its engine is served from our own site, the weights come from staticimgly.com.
 - **Upscaling**, **noise reduction**, **style transfer**: `src/utils/upscale.ts`, `denoise.ts`, `styleTransfer.ts`
@@ -97,6 +98,7 @@ Load heavy ML libraries with a dynamic `import()`. Use the same model address in
 
 - `App.tsx` — Root; switches between fix / editor / collage / batch modes; manages modal state
 - `EditorCanvas.tsx` — Preview and all canvas interaction
+- `SimpleTools.tsx` — What a photo opens with: Adjust, Filters and Crop, beside the photo or at the bottom of a phone. "More tools" (`allTools` in `App.tsx`) shows the two below instead
 - `EditorSidebar.tsx` — Desktop right panel, in sections that open and close
 - `MobileBottomTray.tsx` — Mobile bottom sheet
 - `src/components/panels/` — Controls shared by the sidebar and the mobile tray

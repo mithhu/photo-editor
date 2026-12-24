@@ -1,3 +1,5 @@
+import type { LookId } from '../render/looks'
+
 export interface FontOption {
   value: string
   label: string
@@ -26,13 +28,17 @@ export interface FilterPresetConfig {
   name: string
   category: string
   ops: FilterOp[]
+  /** Colour table to use instead of steps */
+  look?: LookId
 }
 
 export const FILTER_PRESETS: FilterPresetConfig[] = [
   { id: 'none', name: 'None', category: 'all', ops: [] },
 
   // ── Popular ──
-  { id: 'vivid', name: 'Vivid', category: 'popular', ops: [{ type: 'saturate', value: 1.4 }, { type: 'contrast', value: 1.1 }] },
+  { id: 'vivid', name: 'Vivid', category: 'popular', ops: [], look: 'vivid' },
+  { id: 'vivid-warm', name: 'Vivid Warm', category: 'popular', ops: [], look: 'vivid-warm' },
+  { id: 'vivid-cool', name: 'Vivid Cool', category: 'popular', ops: [], look: 'vivid-cool' },
   { id: 'warm', name: 'Warm', category: 'popular', ops: [{ type: 'sepia', value: 0.2 }, { type: 'saturate', value: 1.2 }, { type: 'brightness', value: 1.05 }] },
   { id: 'cool', name: 'Cool', category: 'popular', ops: [{ type: 'saturate', value: 0.9 }, { type: 'warmth', value: -0.4 }] },
   { id: 'bw', name: 'B&W', category: 'popular', ops: [{ type: 'grayscale', value: 1 }, { type: 'contrast', value: 1.1 }] },

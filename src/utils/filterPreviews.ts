@@ -1,4 +1,6 @@
 import { FILTER_PRESETS } from '../constants'
+import { lookAsLUT } from '../render/looks'
+import { applyLUT } from './lutApply'
 import { applyPixelFilters } from './pixelFilters'
 
 const THUMB_SIZE = 48
@@ -60,7 +62,7 @@ export async function generateFilterPreviews(imageSrc: string): Promise<Record<s
   const previews: Record<string, string> = {}
 
   for (const preset of FILTER_PRESETS) {
-    if (preset.ops.length === 0) {
+    if (preset.id === 'none') {
       ctx.putImageData(baseData, 0, 0)
     } else {
       const copy = new ImageData(
@@ -69,6 +71,7 @@ export async function generateFilterPreviews(imageSrc: string): Promise<Record<s
         THUMB_SIZE
       )
       applyPixelFilters(copy, preset.ops)
+      if (preset.look) applyLUT(copy.data, lookAsLUT(preset.look))
       ctx.putImageData(copy, 0, 0)
     }
     previews[preset.id] = canvas.toDataURL('image/jpeg', 0.7)

@@ -19,6 +19,7 @@ export const INITIAL_EDIT_STATE: EditState = {
   flipV: false,
   cropRatio: 'original',
   preset: 'none',
+  filterStrength: 1,
   zoom: 1,
   panX: 0,
   panY: 0,

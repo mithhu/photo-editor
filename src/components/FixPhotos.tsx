@@ -148,7 +148,7 @@ export function FixPhotos({ files, onOpenEditor, onBack }: FixPhotosProps): Reac
               disabled={opening || selected.status !== 'done'}
               className="px-4 py-2 text-sm text-zinc-300 hover:text-white underline underline-offset-4 disabled:opacity-50"
             >
-              {opening ? 'Opening...' : 'More tools'}
+              {opening ? 'Opening...' : 'Filters and more'}
             </button>
           </div>
 

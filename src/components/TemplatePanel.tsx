@@ -80,6 +80,7 @@ export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePan
     if (!templateName.trim() || !editState) return
     const {
       preset,
+      filterStrength,
       brightness,
       contrast,
       saturation,
@@ -107,6 +108,7 @@ export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePan
       category: 'custom',
       state: {
         preset,
+        filterStrength,
         brightness,
         contrast,
         saturation,
@@ -153,6 +155,7 @@ export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePan
       const taken = new Set(keptTexts.map((t) => t.id))
       return {
         ...s,
+        filterStrength: 1,
         ...edits,
         textOverlays: [...keptTexts, ...texts.map((t) => (taken.has(t.id) ? { ...t, id: `${t.id}-${Date.now()}` } : t))],
         shapeOverlays: [...keptShapes, ...shapes],
@@ -173,7 +176,7 @@ export function TemplatePanel({ applyChange, editState, canvasRef }: TemplatePan
     setSelectedTemplateId(template.id)
     applyChange((s) => {
       const kept = template.texts.length > 0 ? withoutTried(s.textOverlays || []).filter((t) => !isUntouched(t)) : s.textOverlays || []
-      return { ...s, ...template.edits, textOverlays: addTried(kept, place(template.texts, kept, TEMPLATE_TEXT)) }
+      return { ...s, filterStrength: 1, ...template.edits, textOverlays: addTried(kept, place(template.texts, kept, TEMPLATE_TEXT)) }
     })
   }
 

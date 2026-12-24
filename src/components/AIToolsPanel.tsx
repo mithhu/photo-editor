@@ -496,7 +496,7 @@ export function AIToolsPanel({ imageSrc, retouch = [], onImageReplace, getUnedit
             {suggestions.map((s, i) => (
               <button
                 key={i}
-                onClick={() => onApplyChange?.((state) => ({ ...state, preset: s.preset }))}
+                onClick={() => onApplyChange?.((state) => ({ ...state, preset: s.preset, filterStrength: 1 }))}
                 className="w-full flex items-center gap-2 px-3 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors text-left"
               >
                 <span className="text-xs text-zinc-200 font-medium capitalize">{s.filter}</span>

@@ -70,14 +70,28 @@ export async function openPhoto(page: Page, photo: PhotoFile): Promise<void> {
 }
 
 export async function choosePhoto(page: Page, photo: PhotoFile): Promise<void> {
-  await page.getByLabel(/full editor/i).setInputFiles(photo)
+  await openSimply(page, photo)
+  await showAllTools(page)
+}
+
+/** Opens a photo and leaves the few tools it starts with */
+export async function openSimply(page: Page, photo: PhotoFile): Promise<void> {
+  await page.getByLabel(/filters, light and crop/i).setInputFiles(photo)
   // The first photo also loads the editor, which is slow on a busy machine
   await expect(preview(page)).toBeVisible({ timeout: 25_000 })
+}
+
+export const allToolsButton = (page: Page): Locator => page.getByRole('button', { name: /^more tools$/i })
+
+export async function showAllTools(page: Page): Promise<void> {
+  await allToolsButton(page).click()
+  await expect(allToolsButton(page)).toBeHidden()
 }
 
 export async function restoreProject(page: Page): Promise<void> {
   await restoreButton(page).click()
   await expect(preview(page)).toBeVisible()
+  await showAllTools(page)
 }
 
 /** What the person sees, once it has stopped changing */
@@ -199,6 +213,7 @@ export async function makeCollage(page: Page, photo: PhotoFile): Promise<void> {
   await (await choosing).setFiles(photo)
   await page.getByRole('button', { name: /^create collage$/i }).click()
   await expect(preview(page)).toBeVisible()
+  await showAllTools(page)
 }
 
 /** Picks the Remove tool with a brush big enough for the blemish in `testPhoto` */
@@ -229,7 +244,7 @@ export async function fixPhotos(page: Page, photos: PhotoFile[]): Promise<void> 
 }
 
 export const fixButton = (page: Page, name: string): Locator => page.getByRole('group', { name: /what to fix/i }).getByRole('button', { name })
-export const editorButton = (page: Page): Locator => page.getByRole('button', { name: /more tools/i })
+export const editorButton = (page: Page): Locator => page.getByRole('button', { name: /filters and more/i })
 
 export async function saveFixed(page: Page, button: RegExp, count = 1): Promise<{ name: string; picture: Picture }[]> {
   const downloads: Download[] = []

@@ -40,6 +40,7 @@ interface BeforeInstallPromptEvent extends Event {
 
 const EditorCanvas = lazyPart(() => import('./components/EditorCanvas').then((m) => m.EditorCanvas))
 const EditorSidebar = lazyPart(() => import('./components/EditorSidebar').then((m) => m.EditorSidebar))
+const SimpleTools = lazyPart(() => import('./components/SimpleTools').then((m) => m.SimpleTools))
 const MobileBottomTray = lazyPart(() => import('./components/MobileBottomTray').then((m) => m.MobileBottomTray))
 const ShareModal = lazyPart(() => import('./components/ShareModal').then((m) => m.ShareModal))
 const BeforeAfterCard = lazyPart(() => import('./components/BeforeAfterCard').then((m) => m.BeforeAfterCard))
@@ -81,6 +82,8 @@ function newTextOverlay(existing: TextOverlay[]): TextOverlay {
 
 export default function App() {
   const [mode, setMode] = useState<'editor' | 'collage' | 'batch' | 'fix'>('editor')
+  /** Every photo starts with the few tools most people need */
+  const [allTools, setAllTools] = useState<boolean>(false)
   const [filesToFix, setFilesToFix] = useState<File[]>([])
   const showSpeed = useHash() === '#speed'
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
@@ -138,9 +141,18 @@ export default function App() {
   const [faceKeypoints, setFaceKeypoints] = useState<FaceKeypoint[] | null>(null)
   const photoVersion = useMemo(() => ({ imageSrc, editState, faceKeypoints }), [imageSrc, editState, faceKeypoints])
   const faceToolsRecovery = useFaceToolsRecovery()
+  const [shownSrc, setShownSrc] = useState<string | null>(null)
+  const isPhotoShown = shownSrc === imageSrc
   const [showTour, setShowTour] = useState<boolean>(false)
 
   useBusyAnnouncement(beautyProcessing)
+
+  const showAllTools = useCallback((): void => {
+    setAllTools(true)
+    try {
+      if (!localStorage.getItem('photosai-tour-completed')) setTimeout(() => setShowTour(true), 600)
+    } catch { /* storage unavailable */ }
+  }, [])
 
   const handleTourComplete = useCallback(() => setShowTour(false), [])
 
@@ -169,8 +181,9 @@ export default function App() {
       setFaceKeypoints(null)
       return
     }
+    // Looking for faces blocks the page for a moment, so the photo goes first
+    if (!isPhotoShown) return
     let stale = false
-    loadFaceMesh().catch(() => undefined)
     const img = new Image()
     img.onload = () => {
       import('./utils/beautyPipeline').then(m => {
@@ -180,9 +193,16 @@ export default function App() {
         })
       })
     }
-    img.src = imageSrc
-    return () => { stale = true }
-  }, [imageSrc, faceToolsRecovery])
+    // Time for the browser to put the photo on the screen
+    const timer = setTimeout(() => {
+      loadFaceMesh().catch(() => undefined)
+      img.src = imageSrc
+    }, 50)
+    return () => {
+      stale = true
+      clearTimeout(timer)
+    }
+  }, [imageSrc, isPhotoShown, faceToolsRecovery])
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -201,8 +221,11 @@ export default function App() {
   }
 
   useEffect(() => {
-    const toggleTool = (tool: NonNullable<EditState['drawingMode']>, clears: Partial<EditState> = {}): void =>
+    const toggleTool = (tool: NonNullable<EditState['drawingMode']>, clears: Partial<EditState> = {}): void => {
+      // Its settings are there
+      setAllTools(true)
       applyChange((s: EditState) => ({ ...s, drawingMode: s.drawingMode === tool ? null : tool, ...clears }))
+    }
     const resizeBrush = (by: number): void =>
       applyChange((s: EditState) => changeToolSize(s, by))
     const noSelection = { selectionMask: null, selectionSize: null }
@@ -238,15 +261,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [imageSrc, mode, showShortcutsOverlay, undo, redo, applyChange, editSelection, editState.drawingMode, editState.selectionMask])
 
-  const handleImageLoad = (src: string): void => {
-    openImage(src)
-    try {
-      if (!localStorage.getItem('photosai-tour-completed')) {
-        setTimeout(() => setShowTour(true), 600)
-      }
-    } catch { /* storage unavailable */ }
-  }
-
   const handleAutoEnhance = async (): Promise<void> => {
     let unedited: HTMLCanvasElement
     try {
@@ -266,7 +280,7 @@ export default function App() {
   /** Every way to start with another photo goes through here. Projects of closed tabs keep their own save. */
   const openNewPhoto = (src: string): boolean => {
     if (openHasEdits && !window.confirm('Open this photo? Your edits to the current one will be lost.')) return false
-    handleImageLoad(src)
+    openImage(src)
     return true
   }
 
@@ -303,6 +317,7 @@ export default function App() {
     if (openHasEdits && !window.confirm('Close this photo? Your edits will be lost.')) return
     setOpenMessage(null)
     openImage(null)
+    setAllTools(false)
     clear()
     // Remembered faces are filed under the photo's data, which would stay in memory
     import('./utils/beautyPipeline').then((m) => m.invalidateFaceCache()).catch(() => undefined)
@@ -412,7 +427,8 @@ export default function App() {
             </button>
           )}
           <label className="has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-indigo-300 has-[:focus-visible]:outline-offset-2 relative block text-center w-full mt-4 px-4 py-3 bg-zinc-800 border border-zinc-700 hover:border-indigo-500/50 rounded-xl text-zinc-300 hover:text-indigo-400 transition-colors cursor-pointer">
-            Open the Full Editor
+            Filters, Light and Crop
+            <span className="block mt-0.5 text-xs text-zinc-400">Includes a close match to the iPhone Vivid filters</span>
             <input
               type="file"
               accept="image/*"
@@ -452,16 +468,34 @@ export default function App() {
       textOverlays: [...(s.textOverlays || []), newTextOverlay(s.textOverlays || [])],
     }))
 
+  const simpleTools = {
+    editState,
+    applyChange,
+    applySliderChange,
+    applyNestedSliderChange,
+    beautyProcessing,
+    faceKeypoints,
+    onAddText: addTextOverlay,
+    imageSrc,
+    onImageReplace: replaceImage,
+    canvasRef,
+    getUnedited,
+    onApplyChange: applyChange,
+    onEditSelection: editSelection,
+    onAutoEnhance: () => void handleAutoEnhance(),
+    onMoreTools: showAllTools,
+  }
+
   return (
     <div className="h-dvh flex flex-col overflow-hidden safe-area-top safe-area-x">
       <UpdateNotice onUpdate={handleUpdate} />
-      <button
+      {allTools && <button
         type="button"
         onClick={focusSectionLinks}
         className="sr-only lg:focus:not-sr-only lg:focus:absolute lg:focus:z-[60] lg:focus:top-2 lg:focus:left-2 max-lg:hidden px-3 py-1.5 text-xs font-medium bg-indigo-500 text-white rounded-lg"
       >
         Skip to editing tools
-      </button>
+      </button>}
       <EditorHeader
         onUndo={undo}
         onRedo={redo}
@@ -473,6 +507,11 @@ export default function App() {
         onNewImage={handleNewImage}
         onDownload={handleDownload}
         onShare={() => setShowShareModal(true)}
+        allTools={allTools}
+        onSimpleTools={() => {
+          setAllTools(false)
+          if (editState.drawingMode) applyChange({ drawingMode: null, healSource: null, selectionMask: null, selectionSize: null })
+        }}
         onBatch={() => setMode('batch')}
         onResetAll={reset}
         onOpenShortcuts={() => setShowShortcutsOverlay(true)}
@@ -492,11 +531,12 @@ export default function App() {
             historyIndex={historyIndex}
             onApplyChange={applyChange}
             onBeautyProcessingChange={setBeautyProcessing}
+            onShown={setShownSrc}
           />
 
           {/* Desktop sidebar */}
           <div className="hidden lg:flex flex-shrink-0 min-h-0 max-h-full">
-            <EditorSidebar
+            {allTools ? <EditorSidebar
               editState={editState}
               applyChange={applyChange}
               applySliderChange={applySliderChange}
@@ -512,11 +552,11 @@ export default function App() {
               getUnedited={getUnedited}
               onApplyChange={applyChange}
               onEditSelection={editSelection}
-            />
+            /> : <SimpleTools {...simpleTools} />}
           </div>
 
           {/* Mobile bottom tray */}
-          <MobileBottomTray
+          {allTools ? <MobileBottomTray
             editState={editState}
             applyChange={applyChange}
             applySliderChange={applySliderChange}
@@ -530,7 +570,7 @@ export default function App() {
             getUnedited={getUnedited}
             onApplyChange={applyChange}
             onEditSelection={editSelection}
-          />
+          /> : <SimpleTools {...simpleTools} compact />}
         </Suspense>
       </div>
 

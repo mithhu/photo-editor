@@ -12,6 +12,7 @@
  * Falls back silently if WebGL is unavailable.
  */
 
+import { getLook, LOOK_SIZE, type LookId } from '../render/looks'
 import type { Tone } from '../render/toneMath'
 import { buildCurveLUT } from './curvesUtils'
 import type {
@@ -67,6 +68,11 @@ uniform float u_dehaze;
 uniform int u_filterCount;
 uniform int u_filterTypes[6];   // 0=brightness,1=contrast,2=saturate,3=sepia,4=grayscale,5=hue-rotate,6=warmth,7=tint
 uniform float u_filterValues[6];
+uniform float u_filterStrength;
+
+// Filter colour table: a square of red and green for each step of blue, side by side
+uniform sampler2D u_look;
+uniform bool u_hasLook;
 
 // HSL (8 color ranges × 3 channels = 24 floats)
 uniform float u_hslH[8];
@@ -151,6 +157,15 @@ vec3 hsl2rgb(vec3 hsl) {
     hue2rgb(p, q, hsl.x),
     hue2rgb(p, q, hsl.x - 1.0/3.0)
   );
+}
+
+const float LOOK_SIZE = ${LOOK_SIZE}.0;
+
+vec3 applyLook(vec3 c) {
+  vec3 at = clamp(c, 0.0, 1.0) * (LOOK_SIZE - 1.0);
+  float square = min(floor(at.b), LOOK_SIZE - 2.0);
+  vec2 uv = vec2((at.r + 0.5 + square * LOOK_SIZE) / (LOOK_SIZE * LOOK_SIZE), (at.g + 0.5) / LOOK_SIZE);
+  return mix(texture2D(u_look, uv).rgb, texture2D(u_look, uv + vec2(1.0 / LOOK_SIZE, 0.0)).rgb, at.b - square);
 }
 
 vec3 applySepia(vec3 c, float amt) {
@@ -594,6 +609,7 @@ void main() {
   }
 
   // Filter preset ops
+  vec3 unfiltered = c;
   for (int j = 0; j < 6; j++) {
     if (j >= u_filterCount) break;
     int t = u_filterTypes[j];
@@ -607,6 +623,8 @@ void main() {
     else if (t == 6) c = whiteBalance(c, v, 0.0);
     else if (t == 7) c = whiteBalance(c, 0.0, v);
   }
+  if (u_hasLook) c = applyLook(c);
+  if (u_filterStrength < 1.0) c = mix(unfiltered, c, u_filterStrength);
 
   // HSL adjustments
   if (u_hasHsl) {
@@ -904,6 +922,8 @@ let _fbos: (WebGLFramebuffer | null)[] = []
 let _fboTextures: (WebGLTexture | null)[] = []
 let _curvesTexture: WebGLTexture | null = null
 let _localBrightnessTexture: WebGLTexture | null = null
+let _lookTexture: WebGLTexture | null = null
+let _uploadedLook: LookId | null = null
 let _quadBuf: WebGLBuffer | null = null
 let _lastW: number = 0, _lastH: number = 0
 
@@ -1024,13 +1044,15 @@ export function initWebGL(): boolean {
     _sourceTexture = setupTexture(_gl)
     _curvesTexture = setupTexture(_gl)
     _localBrightnessTexture = setupTexture(_gl)
+    _lookTexture = setupTexture(_gl)
+    _uploadedLook = null
 
     const colorNames: string[] = [
       'u_image', 'u_resolution', 'u_origin', 'u_wholeSize',
       'u_exposureGain', 'u_highlights', 'u_shadows', 'u_localBrightness', 'u_hasHsl',
       'u_brightness', 'u_contrast', 'u_saturation', 'u_warmth', 'u_tint',
       'u_vibrance', 'u_clarity', 'u_dehaze',
-      'u_filterCount', 'u_caShift',
+      'u_filterCount', 'u_filterStrength', 'u_look', 'u_hasLook', 'u_caShift',
       'u_curvesLUT', 'u_hasCurves',
       'u_cgShadows', 'u_cgMidtones', 'u_cgHighlights',
       'u_stShadowHue', 'u_stShadowSat', 'u_stHighlightHue', 'u_stHighlightSat', 'u_stBalance',
@@ -1103,6 +1125,24 @@ function uploadCurvesLUT(gl: WebGLRenderingContext, curves: CurvePoints): void {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
 }
 
+function uploadLook(gl: WebGLRenderingContext, id: LookId): void {
+  const look = getLook(id)
+  const data = new Uint8Array(LOOK_SIZE ** 3 * 4)
+  for (let blue = 0; blue < LOOK_SIZE; blue++) {
+    for (let green = 0; green < LOOK_SIZE; green++) {
+      for (let red = 0; red < LOOK_SIZE; red++) {
+        const from = (red + (green + blue * LOOK_SIZE) * LOOK_SIZE) * 3
+        const to = (red + (blue + green * LOOK_SIZE) * LOOK_SIZE) * 4
+        data[to] = look[from]
+        data[to + 1] = look[from + 1]
+        data[to + 2] = look[from + 2]
+        data[to + 3] = 255
+      }
+    }
+  }
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LOOK_SIZE ** 2, LOOK_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, data)
+}
+
 // ─── Film emulation ID mapping ───────────────────────────────────────
 const FILM_ID_MAP: Record<string, number> = {
   koji: 0, tokyo: 1, portra: 2, velvia: 3, superia: 4, aura: 5,
@@ -1134,6 +1174,8 @@ export interface WebGLRenderParams {
   clarity?: number
   dehaze?: number
   filterOps?: FilterOp[]
+  look?: LookId
+  filterStrength?: number
   hsl?: Record<string, HSLChannel>
   curves?: CurvePoints
   colorGrade?: {
@@ -1239,7 +1281,7 @@ export function renderWithWebGL(
     tone,
     brightness = 1, contrast = 1, saturation = 1, warmth = 0, tint = 0,
     vibrance = 0, clarity = 0, dehaze = 0,
-    filterOps, hsl, curves, colorGrade, splitTone, selectiveColor,
+    filterOps, look, filterStrength = 1, hsl, curves, colorGrade, splitTone, selectiveColor,
     filmEmulation, filmIntensity = 1,
     posterize = 0, solarize = 0, channelMixer, gradientMap,
     chromaticAberration = 0,
@@ -1287,7 +1329,7 @@ export function renderWithWebGL(
       pts.length > 2 || (pts.length === 2 && (pts[0][0] !== 0 || pts[0][1] !== 0 || pts[1][0] !== 1 || pts[1][1] !== 1))
     ))
     gl.uniform1i(u['u_hasCurves'], hasCurves ? 1 : 0)
-    // Units 1 and 2 are bound even when unused: the last pass of the previous render leaves
+    // Units 1 to 3 are bound even when unused: the last pass of the previous render leaves
     // the texture we are about to draw into on unit 1, and reading that is a GL error.
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, _curvesTexture)
@@ -1301,6 +1343,15 @@ export function renderWithWebGL(
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
     }
     gl.uniform1i(u['u_localBrightness'], 2)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, _lookTexture)
+    if (look && look !== _uploadedLook) {
+      uploadLook(gl, look)
+      _uploadedLook = look
+    }
+    gl.uniform1i(u['u_look'], 3)
+    gl.uniform1i(u['u_hasLook'], look ? 1 : 0)
+    gl.uniform1f(u['u_filterStrength'], filterStrength)
     gl.activeTexture(gl.TEXTURE0)
 
     const cg = colorGrade || { shadows: { r: 0, g: 0, b: 0 }, midtones: { r: 0, g: 0, b: 0 }, highlights: { r: 0, g: 0, b: 0 } }

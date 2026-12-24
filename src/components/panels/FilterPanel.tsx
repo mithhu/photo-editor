@@ -20,7 +20,7 @@ export function FilterPanel({ editState, applyChange, previews, previewsLoading,
           return (
             <button
               key={p.id}
-              onClick={() => applyChange({ preset: p.id })}
+              onClick={() => applyChange((s) => (s.preset === p.id ? s : { ...s, preset: p.id, filterStrength: 1 }))}
               aria-pressed={isActive}
               className={`flex flex-col items-center ${compact ? 'shrink-0 gap-1' : 'gap-1.5 group'}`}
             >

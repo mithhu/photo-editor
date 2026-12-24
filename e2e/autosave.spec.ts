@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { choosePhoto, collageButton, discardProject, expect, expectSaved, exportPhoto, makeCollage, openPhoto, previewPicture, restoreButton, restoreProject, slider, startNew, test } from './app'
+import { choosePhoto, collageButton, discardProject, expect, expectSaved, exportPhoto, makeCollage, openPhoto, previewPicture, restoreButton, restoreProject, showAllTools, slider, startNew, test } from './app'
 import { BLUE, largePhoto, plainPhoto, RED } from './photos'
 import { brightness, colorAt, colorDistance, expectSameLook } from './pictures'
 
@@ -69,6 +69,7 @@ test('work in two tabs is kept separately, and both can be picked up again', asy
   await first.goto('/')
   await expect(restoreButton(first)).toHaveCount(2)
   await restoreButton(first).first().click()
+  await showAllTools(first)
   await expect(slider(first, 'Brightness')).toHaveValue('1.3')
   expect(colorDistance(colorAt(await previewPicture(first), 0.5, 0.5), red)).toBeLessThanOrEqual(1)
 
@@ -117,5 +118,6 @@ test('a finished collage does not replace saved work', async ({ page }) => {
   await page.reload()
   await expect(restoreButton(page)).toHaveCount(2)
   await restoreButton(page).last().click()
+  await showAllTools(page)
   await expect(slider(page, 'Brightness')).toHaveValue('1.4')
 })

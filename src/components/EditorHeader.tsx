@@ -15,6 +15,9 @@ interface EditorHeaderProps {
   onNewImage: () => void
   onDownload: () => void
   onShare?: () => void
+  /** Every tool is shown, not only the simple ones */
+  allTools: boolean
+  onSimpleTools: () => void
   onBatch?: () => void
   onResetAll?: () => void
   onOpenShortcuts?: () => void
@@ -40,7 +43,7 @@ function ShareIcon(): React.JSX.Element {
   )
 }
 
-export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, onToggleCompare, onAutoEnhance, onNewImage, onDownload, onShare, onBatch, onResetAll, onOpenShortcuts, renderFull }: EditorHeaderProps): React.JSX.Element {
+export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, onToggleCompare, onAutoEnhance, onNewImage, onDownload, onShare, allTools, onSimpleTools, onBatch, onResetAll, onOpenShortcuts, renderFull }: EditorHeaderProps): React.JSX.Element {
   const [showMenu, setShowMenu] = useState<boolean>(false)
   const [sharing, setSharing] = useState<boolean>(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -140,12 +143,14 @@ export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, on
           >
             Compare
           </button>
-          <button
-            onClick={onAutoEnhance}
-            className="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-md transition-colors"
-          >
-            Enhance
-          </button>
+          {allTools && (
+            <button
+              onClick={onAutoEnhance}
+              className="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-md transition-colors"
+            >
+              Enhance
+            </button>
+          )}
           <button
             onClick={onResetAll}
             className="px-3 py-1.5 text-xs font-medium text-zinc-500 hover:text-red-400 hover:bg-zinc-800 rounded-md transition-colors"
@@ -161,12 +166,14 @@ export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, on
           >
             New
           </button>
-          <button
-            onClick={onBatch}
-            className="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-md transition-colors"
-          >
-            Batch
-          </button>
+          {allTools && (
+            <button
+              onClick={onBatch}
+              className="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-md transition-colors"
+            >
+              Batch
+            </button>
+          )}
           <button
             onClick={handleNativeShare}
             disabled={sharing}
@@ -175,6 +182,14 @@ export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, on
             {sharing ? 'Sharing...' : 'Share'}
           </button>
 
+          {allTools && (
+            <button
+              onClick={onSimpleTools}
+              className="px-3 py-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 rounded-md transition-colors"
+            >
+              Fewer tools
+            </button>
+          )}
           <button
             onClick={onOpenShortcuts}
             title="Keyboard shortcuts (?)"
@@ -232,9 +247,16 @@ export function EditorHeader({ onUndo, onRedo, canUndo, canRedo, showCompare, on
                 <button onClick={() => runFromMenu(onToggleCompare)} className={`w-full text-left px-4 py-2.5 text-sm hover:bg-zinc-800 ${showCompare ? 'text-indigo-400' : 'text-zinc-300'}`}>
                   {showCompare ? '✓ Compare' : 'Compare'}
                 </button>
-                <button onClick={() => runFromMenu(onAutoEnhance)} className="w-full text-left px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-800">
-                  Enhance
-                </button>
+                {allTools && (
+                  <button onClick={() => runFromMenu(onAutoEnhance)} className="w-full text-left px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-800">
+                    Enhance
+                  </button>
+                )}
+                {allTools && (
+                  <button onClick={() => runFromMenu(onSimpleTools)} className="w-full text-left px-4 py-2.5 text-sm text-zinc-300 hover:bg-zinc-800">
+                    Fewer tools
+                  </button>
+                )}
                 <button onClick={() => runFromMenu(onResetAll)} className="w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-zinc-800">
                   Reset All
                 </button>

@@ -58,6 +58,8 @@ interface EditorCanvasProps {
   historyIndex: number
   onApplyChange: ((updater: (s: EditState) => EditState, options?: ApplyOptions) => void) | null
   onBeautyProcessingChange?: ((processing: boolean) => void) | null
+  /** The photo with this address has been drawn */
+  onShown?: (imageSrc: string) => void
 }
 
 interface InlineTextEditorProps {
@@ -172,7 +174,7 @@ function InlineTextEditor({ textOverlays, editingTextId, enlarged, onSave, onCan
   )
 }
 
-export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, handleRef, viewportRef, faceKeypoints, historyIndex, onApplyChange, onBeautyProcessingChange }: EditorCanvasProps) {
+export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, handleRef, viewportRef, faceKeypoints, historyIndex, onApplyChange, onBeautyProcessingChange, onShown }: EditorCanvasProps) {
   const imageRef = useRef<HTMLImageElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const photoRef = useRef<HTMLDivElement>(null)
@@ -368,6 +370,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
 
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(base, 0, 0)
+    if (loadedSrcRef.current === imageSrc) onShown?.(imageSrc)
     if (cropping) {
       sharpness.measure('overlays', overlaysStart, performance.now())
       return
@@ -427,7 +430,7 @@ export function EditorCanvas({ imageSrc, editState: latestEdits, canvasRef, hand
       ctx.restore()
     }
     sharpness.measure('overlays', overlaysStart, performance.now())
-  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, enlarged, faceKeypoints, canvasRef, toSource, drawPainted, sharpness])
+  }, [editState, retouch, resize, cropping, drawingMode, brushSize, healSource, healCursor, selectionMask, selectionSize, containerSize, enlarged, faceKeypoints, canvasRef, toSource, drawPainted, sharpness, imageSrc, onShown])
 
   const throttledDraw = useThrottledDraw(drawCanvas, 32)
 

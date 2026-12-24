@@ -219,6 +219,8 @@ export interface EditState {
   flipV: boolean
   cropRatio: string
   preset: string
+  /** How much of the filter to use, 0 to 1 */
+  filterStrength: number
   zoom: number
   panX: number
   panY: number

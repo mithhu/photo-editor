@@ -19,7 +19,7 @@
 - [x] Visual crop handles — 8 drag points, rule-of-thirds grid, aspect ratio enforcement
 - [x] Rotate — ±90°
 - [x] Flip — horizontal & vertical
-- [x] Filter presets — 145 in 14 categories (Clarendon, Juno, Teal & Orange, VHS, Dreamy, Y2K, etc.)
+- [x] Filter presets — 147 in 14 categories (Clarendon, Juno, Teal & Orange, VHS, Dreamy, Y2K, etc.)
 - [x] Text overlay — add text, edit content, color picker, delete; font family, size (12–120px), bold/italic, shadow, opacity, position (x/y), rotation (−180°–180°); collapsible per-item controls
 - [x] Zoom & pan — scroll to zoom, drag to pan, pinch-to-zoom on mobile
 - [x] Export — download as PNG (more formats in v0.5)
@@ -190,3 +190,8 @@
 - [x] Noise reduction in up to four workers at once
 - [x] Speed page (`#speed`) that times both versions on the visitor's device
 - [x] `pnpm check:speed` and a CI job that compiles the Rust code
+
+### Simple Editing and Vivid (v2.3)
+- [x] Photos open with Adjust, Filters and Crop only; every other tool is behind "More tools"
+- [x] Vivid, Vivid Warm and Vivid Cool measured from Apple Photos (`docs/VIVID.md`)
+- [x] Strength slider for filters

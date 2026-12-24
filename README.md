@@ -10,7 +10,7 @@ Fixes dark, grainy and dull photos in one tap, on your own device. A full photo 
 - **Adjust** — brightness, contrast, exposure, highlights, shadows, warmth, tint, vibrance, clarity, dehaze, vignette, white balance presets, histogram, one-click auto-enhance
 - **Crop and transform** — fixed ratios or free crop with handles, rotate, flip, perspective, resize
 - **Colour** — curves, HSL, colour wheels, split tone, channel mixer, gradient map, `.cube` LUT import
-- **Filters** — 145 presets and 30 film emulations
+- **Filters** — 147 presets and 30 film emulations, with an adjustable strength. Vivid, Vivid Warm and Vivid Cool are [measured to match Apple Photos](docs/VIVID.md)
 - **Effects** — grain, tilt-shift, light leaks, sharpen, glitch, oil paint, posterize, solarize, emboss, chromatic aberration, colour splash, mirror, frames, date stamp, overlays such as snow and bokeh
 - **Draw and retouch** — brush, eraser, blur brush, heal/clone, object removal, magic wand, eyedropper, radial and linear masks
 - **Text and stickers** — text overlays, 31 text templates, shapes, emoji stickers, 46 face stickers, mood quotes, layer list with opacity and blend modes
